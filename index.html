@@ -25,7 +25,7 @@ h1{font-size:18px;margin:0 0 10px}h2{font-size:13px;font-weight:600;color:var(--
 #read{font-variant-numeric:tabular-nums;font-size:13px;line-height:1.7;color:var(--fg)}
 #read div{color:var(--mute)}#read b{color:var(--fg);font-weight:500}
 .hint{color:var(--mute);margin:6px 0}
-#panelBtn{display:none}[hidden]{display:none!important}
+#nr{font-variant-numeric:tabular-nums;font-size:13px;line-height:1.7;margin-top:8px}#nr div{color:var(--mute)}#nr b{font-weight:500}#exp .grp{margin:8px 0}#exp>button{margin:2px 0;border:1px solid var(--line);width:100%}#panelBtn{display:none}[hidden]{display:none!important}
 @media(max-width:760px){#side{position:absolute;left:0;right:0;bottom:0;width:100%;max-height:48%;border:0;border-top:1px solid var(--line);transform:translateY(100%);transition:transform .2s}
  #side.open{transform:none}#panelBtn{display:block}}
 @media(prefers-reduced-motion:reduce){#side{transition:none}}
@@ -40,7 +40,7 @@ h1{font-size:18px;margin:0 0 10px}h2{font-size:13px;font-weight:600;color:var(--
  </div></div>
 <aside id="side">
  <h1>Physics Lab</h1>
- <h2>Experiments</h2><div id="exps"></div>
+ <h2>Experiments</h2><div id="exps"></div><div id="exp"></div>
  <h2>World</h2><div id="world"></div>
  <h2>Selected object</h2><div id="sel"></div>
 </aside></div>
@@ -56,12 +56,12 @@ const Units={PX:100,g:9.81,STEP:1000/60};          // 100 px = 1 m
 const toMps=v=>v*60/Units.PX;                       // Matter px/step -> m/s
 
 /* ===== 2. Simulation: fixed 60 Hz steps so results do not depend on frame rate ===== */
-const Sim={engine:Engine.create({positionIterations:8,velocityIterations:6}),running:true,speed:1,acc:0,snap:[],
+const Sim={engine:Engine.create({positionIterations:8,velocityIterations:6}),running:true,speed:1,acc:0,t:0,snap:[],
  get world(){return this.engine.world},
  bodies(){return Composite.allBodies(this.world)},
  setG(g){Units.g=g;this.engine.gravity.y=g*Units.PX/1000},   // 981 px/s^2 = 0.981 * 0.001 px/ms^2
  tick(dt){if(!this.running)return;this.acc+=Math.min(dt,100)*this.speed;
-  while(this.acc>=Units.STEP){Engine.update(this.engine,Units.STEP);this.acc-=Units.STEP}},
+  while(this.acc>=Units.STEP){Engine.update(this.engine,Units.STEP);this.acc-=Units.STEP;this.t+=Units.STEP/1000}},
  vel(b){return{x:toMps(b.velocity.x),y:-toMps(b.velocity.y)}},  // m/s, y up
  checkpoint(){this.snap=this.bodies().filter(b=>!b.isStatic).map(b=>({b,x:b.position.x,y:b.position.y,a:b.angle,v:{...b.velocity},w:b.angularVelocity}))},
  rewind(){const all=this.bodies();for(const s of this.snap){if(!all.includes(s.b))continue;
@@ -81,11 +81,27 @@ const Scene={sel:null,floor:Bodies.rectangle(0,100,40000,200,{isStatic:true,fric
  init(){this.floor.plugin.lab={type:'floor',color:'#2c3b4c'};Composite.add(Sim.world,this.floor)},
  add(type,x,y){const T=Types[type],b=T.build(x,y);b.plugin.lab={type,color:T.color,size:1};
   if(!T.fixed)Body.setMass(b,T.mass);Composite.add(Sim.world,b);return b},
- remove(b){if(b===this.floor)return;if(this.sel===b)this.select(null);Composite.remove(Sim.world,b)},
+ remove(b){if(b===this.floor)return;if(this.sel===b)this.select(null);delete Forces.map[b.id];Composite.remove(Sim.world,b)},
  clear(){this.select(null);Sim.bodies().forEach(b=>this.remove(b))},
  select(b){this.sel=b;UI.sync()},
  pick(p){return Query.point(Sim.bodies().filter(b=>b!==this.floor),p).sort((a,b)=>a.isStatic-b.isStatic)[0]||null}};
 Scene.init();
+
+/* ===== 4b. Forces: persistent applied forces in newtons (y up). 1 N on 1 kg = 1 m/s^2 ===== */
+const FS=6;                                          // arrow length: 6 px per newton
+const Forces={map:{},K:Units.PX/1e6,                 // N -> Matter force units
+ set(b,key,x,y){const e=this.map[b.id]||(this.map[b.id]={b,f:{}});if(!x&&!y)delete e.f[key];else e.f[key]={x,y}},
+ total(b){const e=this.map[b.id];let x=0,y=0;if(e)for(const k in e.f){x+=e.f[k].x;y+=e.f[k].y}return{x,y}},
+ clear(){this.map={}},
+ fromDrag(b,c){let x=(c.x-b.position.x)/Units.PX*10,y=-(c.y-b.position.y)/Units.PX*10;const m=Math.hypot(x,y);   // 1 m drag = 10 N, max 100 N
+  if(m<1)return{x:0,y:0};if(m>100){x*=100/m;y*=100/m}return{x,y}},
+ draw(){ctx.textAlign='left';for(const id in this.map){const{b,f}=this.map[id];for(const k in f){const F=f[k],m=Math.hypot(F.x,F.y),s=Math.min(m*FS,320)/m,
+  q={x:b.position.x+F.x*s,y:b.position.y-F.y*s};arrow(b.position,q,k=='pair'?'#e58f8f':'#f0c98f',3);
+  ctx.font=`${12/Cam.z}px system-ui`;ctx.fillText(fmt(m,1)+' N',q.x+6/Cam.z,q.y-6/Cam.z)}}}};
+Events.on(Sim.engine,'beforeUpdate',()=>{for(const id in Forces.map){const e=Forces.map[id],F=Forces.total(e.b);Body.applyForce(e.b,e.b.position,{x:F.x*Forces.K,y:-F.y*Forces.K})}});
+/* Meter: acceleration measured from the change in velocity over >=0.15 s of simulated time */
+const Meter={m:{},a(b){const s=this.m[b.id],v=Sim.vel(b),t=Sim.t;if(!s||t<s.t||t-s.t>1)return(this.m[b.id]={t,v,a:{x:0,y:0}}).a;
+ if(t-s.t>=.15){s.a={x:(v.x-s.v.x)/(t-s.t),y:(v.y-s.v.y)/(t-s.t)};s.t=t;s.v=v}return s.a}};
 
 /* ===== 5. Camera ===== */
 const View={w:1,h:1,dpr:1},Cam={cx:600,cy:-230,z:1,
@@ -118,6 +134,8 @@ const Render={vectors:true,
    if(b.circleRadius){ctx.beginPath();ctx.moveTo(b.position.x,b.position.y);ctx.lineTo(b.position.x+b.circleRadius*Math.cos(b.angle),b.position.y+b.circleRadius*Math.sin(b.angle));ctx.stroke()}}
   if(this.vectors)for(const b of Sim.bodies()){if(b.isStatic)continue;const v=Sim.vel(b);if(Math.hypot(v.x,v.y)<.05)continue;
    arrow(b.position,{x:b.position.x+v.x*20,y:b.position.y-v.y*20},'#86b6d9',2.5)}
+  Forces.draw();const fv=Input.fvec;if(fv){const F=Forces.fromDrag(fv.b,fv.cur),m=Math.hypot(F.x,F.y);if(m){const q={x:fv.b.position.x+F.x*FS,y:fv.b.position.y-F.y*FS};
+   arrow(fv.b.position,q,'#f0c98f',3);ctx.font=`${12/z}px system-ui`;ctx.fillText(fmt(m,1)+' N',q.x+6/z,q.y-6/z)}}
   const L=Input.launch;if(L){const v=Launch.vel(L.b,L.cur),p=L.b.position;ctx.setLineDash([6/z,6/z]);ctx.strokeStyle='rgba(221,228,238,.5)';ctx.lineWidth=1.5/z;
    ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(L.cur.x,L.cur.y);ctx.stroke();ctx.setLineDash([]);
    arrow(p,{x:p.x+v.x*20,y:p.y-v.y*20},'#f0c98f',3);L.txt=`v = ${fmt(Math.hypot(v.x,v.y),1)} m/s at ${fmt(Math.atan2(v.y,v.x)*180/Math.PI,0)}°`}
@@ -127,21 +145,23 @@ const Render={vectors:true,
   if(L&&L.txt){ctx.textAlign='left';ctx.fillStyle='#f0c98f';ctx.fillText(L.txt,(L.cur.x-Cam.cx)*z+w/2+12,(L.cur.y-Cam.cy)*z+h/2-12)}}};
 
 /* ===== 8. Input: pointer events cover mouse, pen and touch ===== */
-const Input={tool:'move',drag:null,launch:null,pan:null,
+const Input={tool:'move',drag:null,launch:null,fvec:null,pan:null,
  world(e){const r=cv.getBoundingClientRect();return Cam.toWorld(e.clientX-r.left,e.clientY-r.top)},
  down(e){if(!e.isPrimary)return;cv.setPointerCapture(e.pointerId);const p=this.world(e),t=this.tool;
   if(Types[t]){Scene.select(Scene.add(t,p.x,p.y));UI.setTool('move');Sim.checkpoint();return}
   const b=Scene.pick(p);
   if(t=='launch'&&b&&!b.isStatic){Scene.select(b);this.launch={b,cur:p};return}
+  if(t=='force'&&b&&!b.isStatic){Scene.select(b);this.fvec={b,cur:p};return}
   if(b){Scene.select(b);this.drag={b,off:{x:b.position.x-p.x,y:b.position.y-p.y}};this.drag.t={x:b.position.x,y:b.position.y};return}
   Scene.select(null);this.pan={sx:e.clientX,sy:e.clientY,cx:Cam.cx,cy:Cam.cy}},
  move(e){const p=this.world(e),d=this.drag;
   if(d){d.t={x:p.x+d.off.x,y:p.y+d.off.y};if(d.b.isStatic||!Sim.running){Body.setPosition(d.b,d.t);Body.setVelocity(d.b,{x:0,y:0})}}
-  else if(this.launch)this.launch.cur=p;
+  else if(this.launch)this.launch.cur=p;else if(this.fvec)this.fvec.cur=p;
   else if(this.pan){Cam.cx=this.pan.cx-(e.clientX-this.pan.sx)/Cam.z;Cam.cy=this.pan.cy-(e.clientY-this.pan.sy)/Cam.z}},
  up(){if(this.launch){const{b,cur}=this.launch,v=Launch.vel(b,cur);Body.setVelocity(b,{x:v.x*Units.PX/60,y:-v.y*Units.PX/60});Sim.checkpoint()}
   else if(this.drag)Sim.checkpoint();
-  this.drag=this.launch=this.pan=null}};
+  else if(this.fvec){const f=this.fvec,v=Forces.fromDrag(f.b,f.cur);Forces.set(f.b,'user',v.x,v.y)}
+  this.drag=this.launch=this.pan=this.fvec=null}};
 Events.on(Sim.engine,'beforeUpdate',()=>{const d=Input.drag;if(!d||d.b.isStatic)return;   // soft grab: steer velocity toward the pointer
  const GRAB={gain:.12,max:12};   // lower = softer grab; max is px per step (12 px/step = 7.2 m/s)
  let vx=(d.t.x-d.b.position.x)*GRAB.gain,vy=(d.t.y-d.b.position.y)*GRAB.gain;const s=Math.hypot(vx,vy);if(s>GRAB.max){vx*=GRAB.max/s;vy*=GRAB.max/s}Body.setVelocity(d.b,{x:vx,y:vy})});
@@ -163,7 +183,7 @@ const UI={rows:{},
  sync(){const b=Scene.sel,p=$('sel'),R=this.rows;p.querySelectorAll('[data-s]').forEach(n=>n.hidden=!b);$('hint').hidden=!!b;if(!b)return;
   const L=b.plugin.lab;$('selname').textContent=Types[L.type].name;$('fixed').checked=b.isStatic;
   R.mass.hidden=b.isStatic;R.mass.set(b.mass);R.bounce.set(b.restitution);R.fric.set(b.friction);R.size.set(L.size);R.ang.set(b.angle*180/Math.PI)},
- live(){const b=Scene.sel;if(!b)return;const x=b.position.x/Units.PX,h=-b.position.y/Units.PX;let s=`<b>x</b> ${fmt(x)} m &nbsp; <b>height</b> ${fmt(h)} m`;
+ live(){const E=Experiments.current;if(E&&E.live)E.live();const b=Scene.sel;if(!b)return;const x=b.position.x/Units.PX,h=-b.position.y/Units.PX;let s=`<b>x</b> ${fmt(x)} m &nbsp; <b>height</b> ${fmt(h)} m`;
   if(!b.isStatic){const v=Sim.vel(b),sp=Math.hypot(v.x,v.y),m=b.mass,ke=.5*m*sp*sp,pe=m*Units.g*h;
    s+=`<br><b>v</b> (${fmt(v.x)}, ${fmt(v.y)}) m/s &nbsp; <b>speed</b> ${fmt(sp)} m/s
    <div>KE = ½mv² = ½ × ${fmt(m)} × ${fmt(sp)}² = <b>${fmt(ke)} J</b></div>
@@ -171,7 +191,7 @@ const UI={rows:{},
    <div>Total = <b>${fmt(ke+pe)} J</b> (height of centre above floor)</div>`}
   $('read').innerHTML=s},
  build(){
-  const tl=$('tools');[['move','Move'],['launch','Launch'],['circle','Ball'],['box','Crate'],['ramp','Ramp'],['surface','Surface']].forEach(([t,l])=>{
+  const tl=$('tools');[['move','Move'],['launch','Launch'],['force','Force'],['circle','Ball'],['box','Crate'],['ramp','Ramp'],['surface','Surface']].forEach(([t,l])=>{
    const b=document.createElement('button');b.textContent=l;b.dataset.t=t;b.onclick=()=>this.setTool(t);tl.append(b)});
   const W=$('world');
   this.row(W,'g','Gravity (m/s²)',0,25,.01,9.81,v=>{Sim.setG(v);$('preset').value=''});
@@ -200,10 +220,42 @@ const UI={rows:{},
 const Experiments={list:[],current:null,
  register(e){this.list.push(e)},
  load(id){const e=this.list.find(x=>x.id==id);if(!e||e.soon)return;if(this.current&&this.current.teardown)this.current.teardown();
-  Scene.clear();this.current=e;e.setup();Sim.checkpoint();this.menu()},
+  Scene.clear();$('exp').innerHTML='';this.current=e;e.setup($('exp'));Sim.checkpoint();this.menu()},
  menu(){const m=$('exps');m.innerHTML='';for(const e of this.list){const b=document.createElement('button');b.className='exp'+(e===this.current?' on':'');
   b.disabled=!!e.soon;b.innerHTML=`${e.name}${e.soon?'<small>soon</small>':''}`;b.onclick=()=>this.load(e.id);m.append(b)}}};
 Experiments.register({id:'sandbox',name:'Free sandbox',setup(){Scene.add('ramp',380,-50);Scene.add('circle',290,-230);Scene.add('box',800,-30)}});
+Experiments.register({id:'newton',name:"Newton's laws",mode:1,
+ text:{1:'An object keeps its velocity unless a net force acts on it. Use the Force tool to push a box (drag from it toward where you want to push), or add surface friction.',
+  2:'Net force = mass × acceleration. Change the force or the mass, then compare the predicted and measured acceleration.',
+  3:'Forces come in pairs: A pushes on B exactly as hard as B pushes on A, in the opposite direction. Hold the button (it acts like a spring between A and B).'},
+ setup(h){this.h=h;this.show(this.mode)},
+ teardown(){Scene.floor.friction=.6;Forces.clear()},
+ show(n){const h=this.h,R=(id,l,a,b,s,v,f)=>UI.row(h,id,l,a,b,s,v,f);this.mode=n;Scene.clear();Forces.clear();h.innerHTML='';Scene.floor.friction=0;
+  const bar=document.createElement('div');bar.className='grp';
+  [1,2,3].forEach(i=>{const b=document.createElement('button');b.textContent=['1st','2nd','3rd'][i-1]+' law';b.className=i==n?'on':'';b.onclick=()=>this.show(i);bar.append(b)});
+  h.append(bar);h.insertAdjacentHTML('beforeend',`<p class="hint">${this.text[n]}</p>`);
+  const box=(x,m,nm)=>{const b=Scene.add('box',x,-30);b.friction=b.frictionStatic=b.restitution=0;Body.setMass(b,m);b.nm=nm;return b};
+  if(n==1){this.bs=[box(350,2,'Box A (at rest)'),box(700,2,'Box B (2 m/s)')];Body.setVelocity(this.bs[1],{x:2*Units.PX/60,y:0});
+   this.mu=0;R('nu','Surface friction (μ)',0,.6,.01,0,v=>{this.mu=v;Scene.floor.friction=v;this.bs.forEach(b=>b.friction=b.frictionStatic=v)})}
+  if(n==2){const c=this.c=box(250,2,'Cart');Scene.select(c);
+   R('nm','Mass (kg)',.5,20,.5,2,v=>Body.setMass(c,v));R('nf','Applied force (N)',-60,60,1,0,v=>Forces.set(c,'user',v,0))}
+  if(n==3){const a=this.a=box(570,2,'A'),b=this.b=box(631,4,'B');this.F=30;Scene.select(a);
+   R('na','Mass of A (kg)',.5,20,.5,2,v=>Body.setMass(a,v));R('nb','Mass of B (kg)',.5,20,.5,4,v=>Body.setMass(b,v));R('ni','Interaction force (N)',5,100,1,30,v=>this.F=v);
+   const p=document.createElement('button'),on=()=>{Forces.set(a,'pair',-this.F,0);Forces.set(b,'pair',this.F,0)},off=()=>{Forces.set(a,'pair',0,0);Forces.set(b,'pair',0,0)};
+   p.textContent='Hold to push apart';p.onpointerdown=on;p.onpointerup=p.onpointerleave=p.onpointercancel=off;h.append(p)}
+  const c=document.createElement('button');c.textContent='Clear all forces';c.onclick=()=>Forces.clear();h.append(c);
+  h.insertAdjacentHTML('beforeend','<div id="nr"></div>');Sim.checkpoint()},
+ live(){const r=$('nr');if(!r)return;const n=this.mode;let s='';
+  if(n==1){let net=0;for(const b of this.bs){const F=Forces.total(b).x,a=Meter.a(b).x;net+=Math.abs(F);s+=`<b>${b.nm}</b>: v = ${fmt(Sim.vel(b).x)} m/s, ΣF = ${fmt(F,1)} N, a = ${fmt(a)} m/s²<br>`}
+   s+=net<.01?'<div>ΣF = 0 ⇒ a = 0 ⇒ velocity stays constant</div>':'<div>ΣF ≠ 0 ⇒ a = ΣF/m: the velocity changes</div>';
+   if(this.mu>.005)s+='<div>Friction is also a force: it opposes the motion and slows the boxes.</div>'}
+  if(n==2){const c=this.c,F=Forces.total(c).x,m=c.mass;
+   s=`<b>ΣF</b> = ${fmt(F,1)} N &nbsp; <b>m</b> = ${fmt(m,1)} kg<div>a = ΣF/m = ${fmt(F,1)} / ${fmt(m,1)} = <b>${fmt(F/m)} m/s²</b> (predicted)</div><b>measured a</b> = ${fmt(Meter.a(c).x)} m/s² &nbsp; <b>v</b> = ${fmt(Sim.vel(c).x)} m/s`}
+  if(n==3){const A=this.a,B=this.b,fa=Forces.total(A).x,fb=Forces.total(B).x,va=Sim.vel(A).x,vb=Sim.vel(B).x;
+   s=`<b>F on A</b> = ${fmt(fa,1)} N &nbsp; <b>F on B</b> = ${fmt(fb,1)} N<div>F<sub>AB</sub> = −F<sub>BA</sub></div>
+   <b>a<sub>A</sub></b> = ${fmt(Meter.a(A).x)} m/s² &nbsp; <b>a<sub>B</sub></b> = ${fmt(Meter.a(B).x)} m/s²<div>a = F/m, so the lighter box accelerates more</div>
+   <b>p<sub>A</sub></b> = ${fmt(A.mass*va)} &nbsp; <b>p<sub>B</sub></b> = ${fmt(B.mass*vb)} kg·m/s<div>Total p = ${fmt(A.mass*va+B.mass*vb)} kg·m/s (stays 0)</div>`}
+  r.innerHTML=s}});
 ['Projectile motion','Inclined plane','Collisions and momentum','Springs and oscillation','Energy conservation'].forEach(n=>Experiments.register({id:n,name:n,soon:1}));
 
 /* ===== 11. Main loop ===== */
