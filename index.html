@@ -543,7 +543,7 @@
 /* ==================================================================
    1. CONSTANTS & SMALL HELPERS
    ================================================================== */
-const VERSION = '4.0';                                // bump on every release: old cached pages get a clear 'refresh' message
+const VERSION = '4.1';                                // bump on every release: old cached pages get a clear 'refresh' message
 const PEER_OPTS = {};                              // TURN slot (off): { config: { iceServers: [ {urls:'stun:stun.l.google.com:19302'}, /* {urls:'turn:...',username:'',credential:''} */ ] } }
 const PEER_PREFIX = 'exactgofish-';                 // makes our room IDs unlikely to collide on the public broker
 const CODE_CHARS  = 'ABCDEFGHJKMNPQRSTUVWXYZ';           // letters only, no confusing I/L/O (23^5 codes)
@@ -800,11 +800,9 @@ function resolveMove(p, t, rank, count) {
     advance();
     broadcast();
   } else {
-    // ---- MISS: say so now, fish FISH_DELAY later ----
+    // ---- MISS: fish straight away, so the next turn is available the moment the miss is revealed ----
     emit({ t: 'fail', name: p.name, tname: t.name, rank, count, phrase: randInt(FAIL_PHRASES.length) });
-    G.busy = 'fish'; G.busyWho = '';
-    broadcast();
-    setTimeout(() => finishFish(p, rank), FISH_DELAY);
+    finishFish(p, rank);
   }
 }
 /** The delayed second half of a miss. Drawing the exact rank you asked for = lucky fish, go again. */
@@ -915,12 +913,17 @@ function rejectConn(conn, reason) {
 /** Messages Guest -> Host:  {type:'join', name, token?} | {type:'move',...} | {type:'chat', text} */
 function onHostData(conn, msg) {
   if (!msg || typeof msg !== 'object') return;
+  conn._seen = Date.now();
   if (msg.type === 'join') {
     if (conn._pid !== undefined) return;
     if (msg.v !== VERSION) return rejectConn(conn, 'Your page is out of date. Refresh it (Ctrl+F5, or reload twice on phones) and join again.');
     const tok = String(msg.token || '');
     if (tok && G.kicked.includes(tok)) return rejectConn(conn, 'You were kicked from this game.');
     let who = tok && G.players.find(x => x.token === tok);
+    if (!who && G.phase !== 'lobby') {                 // lost your saved login? reclaim your own disconnected seat by name (never needs deck space)
+      const nm = String(msg.name || '').trim().toLowerCase();
+      who = nm && G.players.find(x => x.id !== 0 && !x.connected && x.name.toLowerCase() === nm);
+    }
     if (who) {                                         // RECONNECT: same seat, same cards
       try { if (who.conn && who.conn !== conn) who.conn.close(); } catch (e) {}
       who.conn = conn; who.connected = true; who.grace = false; who.graceEnd = 0;
@@ -1117,6 +1120,7 @@ function joinRoom(codeIn, tokIn, isRetry) {
     hostConn.on('open', () => hostConn.send({ type: 'join', name: myName, token: sessionTok, v: VERSION }));
     hostConn.on('data', msg => {
       if (!msg || typeof msg !== 'object') return;
+      lastHostMsg = Date.now();
       if (msg.type === 'welcome') {
         gotWelcome = true; sessionTok = msg.token; retries = 0; saveSession(); startPings();
         if (msg.music && !msg.music.custom) { mus.custom = false; mus.startedAt = msg.music.startedAt; syncMusic(); }
@@ -1408,7 +1412,7 @@ function sfxIncorrect() {
 function sfxReminder() {
   const t = now();
   [783.99, 1046.50, 1318.51, 1567.98].forEach((freq, i) => {
-    chime(freq, t + i * 0.09, 0.75, 0.14, 0.15);
+    chime(freq, t + i * 0.09, 0.75, 0.175, 0.15);
   });
 }
 
@@ -1418,8 +1422,8 @@ function sfxReminder() {
    ============================================================ */
 function sfxRewardShort() {
   const t = now();
-  metalChime(1318.51, t,        0.22, 0.070, 0.08); // 0.14 halved
-  metalChime(1661.22, t + 0.12, 0.48, 0.075, 0.10); // 0.15 halved
+  metalChime(1318.51, t,        0.22, 0.0525, 0.08); // 0.14 halved
+  metalChime(1661.22, t + 0.12, 0.48, 0.05625, 0.10); // 0.15 halved
 }
 
 /* ============================================================
@@ -1633,10 +1637,11 @@ function showSplash(e, done) {
   void sp.offsetWidth;
   sp.className = 'splash show';
   clearTimeout(splashT1); clearTimeout(splashT2);
-  splashT1 = setTimeout(() => {
+  splashT1 = setTimeout(() => {                         // the wave text ends after 2.5s (the fanfare keeps playing); the cards fly right away
     sp.className = 'splash show out';
-    splashT2 = setTimeout(() => { sp.className = 'splash hidden'; done(); }, 620);
-  }, 3500);
+    splashT2 = setTimeout(() => { sp.className = 'splash hidden'; }, 620);
+    done();
+  }, 2500);
 }
 
 
@@ -1666,43 +1671,48 @@ function resetBoard() {
   evQ.length = 0; evBusy = false;
   clearTimeout(splashT1); clearTimeout(splashT2);
   $('splash').className = 'splash hidden';
-  clearTimeout(outT); setAsk(''); setOutcome('', 'sys');
+  askLock = false; clearTimeout(outT); setAsk(''); setOutcome('', 'sys');
   $('turnbox').className = 'hidden'; statusKey = '';
   $('overBanner').classList.add('hidden'); overFor = '';
 }
 
 /* ---------- the announcement queue, now driving the 3D table ---------- */
+const MOVERS = new Set(['start', 'fish', 'refill', 'book', 'joined']);
 function enqueueEvents(list) { list.forEach(e => evQ.push(e)); pump(); }
 function pump() {
   if (evBusy) return;
-  if (evQ.length && V && !V.ready()) { evBusy = true; V.whenReady(() => { evBusy = false; pump(); }); return; }   // first frames of the table are still compiling
-  if (evQ.length && V && !V.idle()) { evBusy = true; V.whenIdle(() => { evBusy = false; pump(); }); return; }   // never start an announcement while cards are still travelling
+  const nx = evQ[0];
+  if (nx && V && !V.ready()) { evBusy = true; evSince = Date.now(); V.whenReady(() => { evBusy = false; pump(); }); return; }   // first frames of the table are still compiling
+  if (nx && V && MOVERS.has(nx.t) && !V.idle()) { evBusy = true; evSince = Date.now(); V.whenIdle(() => { evBusy = false; pump(); }); return; }   // card-moving announcements wait for cards that are still travelling
   const e = evQ.shift();
   if (!e) { applyStatus(); if (V) V.settle(() => lastState, () => !evBusy && !evQ.length, updateAsk); else updateAsk(); return; }
-  evBusy = true;
+  evBusy = true; evSince = Date.now();
   playEvent(e, () => { evBusy = false; pump(); });
 }
 function playEvent(e, done) {
   const idle = f => V ? V.whenIdle(f) : f();
   switch (e.t) {
     case 'start':
-      A.start(); setAsk('');
+      askLock = true; A.start(); setAsk('');
       setOutcome('🎴 Dealing the cards…', 'sys');
       if (V) V.deal(e.order || [], e.gap, e._deal);
-      return idle(() => { setOutcome('🎴 Game on! Everyone was dealt ' + HAND_SIZE + ' cards.', 'sys'); done(); });
-    case 'success':                              // fanfare + big wavy splash (3.5s), then the cards travel
-      A.victory();
+      return idle(() => { setOutcome('🎴 Game on! Everyone was dealt ' + HAND_SIZE + ' cards.', 'sys'); askLock = false; updateAsk(); done(); });
+    case 'success':                              // fanfare + wavy splash (2.5s); then the cards fly, and asking is available again halfway through the flight
+      askLock = true; A.victory();
       return showSplash(e, () => {
         setAsk(askText(e));
         setOutcome(fillName(PULL_PHRASES[e.phrase % PULL_PHRASES.length], e.name), 'good');
-        if (V) V.success(e);
-        idle(done);
+        const unlock = () => { askLock = false; updateAsk(); };
+        setTimeout(unlock, 4000);                // safety net
+        idle(() => { if (V) { V.success(e); V.whenHalf(unlock); } else unlock(); done(); });
       });
     case 'ask':                                  // drum roll while the host waits ASK_DELAY
+      askLock = true;
       setAsk(askText(e)); setOutcome('', 'sys');          // the ask stays on the top line until the next ask
       A.roll();
       return done();
     case 'timeout':
+      askLock = false;
       setOutcome('⏰ ' + e.name + ' ran out of time!', 'bad');
       return done();
     case 'fail':
@@ -1710,16 +1720,17 @@ function playEvent(e, done) {
       setAsk(askText(e));
       setOutcome(fillName(FAIL_PHRASES[e.phrase % FAIL_PHRASES.length], e.name), 'bad');
       if (V) V.shake(e.tname);
+      askLock = false; updateAsk();               // a miss: the next turn is available instantly
       return done();
     case 'fish':
       if (!e.drew) setOutcome('🎣 The deck is empty, so ' + e.name + ' draws nothing', 'info');
       if (e.lucky) setOutcome('🍀 Lucky catch! ' + e.name + ' fished the exact rank they asked for and goes again!', 'good');
       if (V) V.fish(e);
-      return idle(done);
+      return done();                              // the draw animation runs alongside the next turn
     case 'refill':
       setOutcome('🃏 ' + e.name + ' ran out of cards and draws 1', 'info');
       if (V) V.refill(e);
-      return idle(done);
+      return done();
     case 'book':                                 // a finished book replaces both lines: the pull / the ask no longer matter
       A.reward();
       setAsk(''); setOutcome('📚 ' + e.name + ' completed a book of ' + bookName(e.rank) + '!', 'book');
@@ -1887,7 +1898,8 @@ function renderGame(state) {
 
 /* ---------- the ask form: tap a card (rank), tap a player, pick a count ---------- */
 let lastNote = '';
-const uiIdle = () => !evBusy && !evQ.length && (!V || V.idle());
+let askLock = false, lastHostMsg = Date.now();
+const uiIdle = () => !askLock;
 function prewarm3D() { if (!V && !prewarmT) prewarmT = setTimeout(() => { prewarmT = 0; if (!V) V = mkV(); }, 500); }
 let prewarmT = 0;
 function refreshForm(state) {
@@ -1977,6 +1989,19 @@ $('shadowSel').onchange = e => { setLS('gf_shadow', e.target.value); if (V) V.se
 $('sfxVol').value = getLS('gf_sfx', 70); A.setVol(Number($('sfxVol').value) / 100);
 $('sfxVol').oninput = e => { A.setVol(e.target.value / 100); setLS('gf_sfx', e.target.value); };
 
+
+/* ---------- liveness: guests send a heartbeat; the host drops guests that go silent, so everyone sees a disconnect promptly ---------- */
+setInterval(() => { if (!isHost && hostConn && hostConn.open && joined) { try { hostConn.send({ type: 'hb' }); } catch (e) {} } }, 4000);
+setInterval(() => {
+  if (isHost && G) {
+    const now = Date.now();
+    G.players.forEach(p => {
+      if (p.id === 0 || !p.connected || !p.conn) return;
+      if (p.conn._seen && now - p.conn._seen > 12000) { const c = p.conn; onGuestGone(c); try { c.close(); } catch (e) {} }
+      else if (p.conn.open) { try { p.conn.send({ type: 'hb' }); } catch (e) {} }
+    });
+  } else if (hostConn && joined && !kickedOut && Date.now() - lastHostMsg > 15000) { try { hostConn.close(); } catch (e) {} }   // silent host -> the normal reconnect flow takes over
+}, 4000);
 
 /* ==================================================================
    12. CHAT + SETTINGS DRAWER, INVITE LINK, REJOIN PROMPT
@@ -2091,8 +2116,8 @@ function placeFab() {
   $('fabChat').style.display = lastState ? '' : 'none';
 }
 placeFab();
-let evSince = 0;
-setInterval(() => { if (evBusy) { if (!evSince) evSince = Date.now(); else if (Date.now() - evSince > 15000) { evBusy = false; evSince = 0; pump(); } } else evSince = 0; }, 1500);
+let evSince = 0;                                         // set whenever an announcement starts; a single one stuck for 15s is released
+setInterval(() => { if (evBusy && evSince && Date.now() - evSince > 15000) { evBusy = false; evSince = 0; pump(); } else if (!evBusy) evSince = 0; }, 1500);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && evQ.length > 3) evQ.splice(0, evQ.length - 2); });
 
 function make3D(cb){
@@ -2395,12 +2420,12 @@ let settling=false;
 function settle(getSt,ok,done){if(settling)return;settling=true;idleCbs.push(()=>{settling=false;const st=getSt();let m=false;if(st&&st.phase!=='lobby'&&ok())m=reconcile(st);if(m)idleCbs.push(()=>done&&done());else done&&done()})}
 function reset(){for(const k in hands){const h=hands[k];deck.cards.push(...h.cards,...h.set.cards);h.cards=[];h.set.cards=[];h.setN=0}
  cards.forEach(c=>{c.mv=null;c.fly=null;c.pend=false;c.setting=false;c.tt=null});moving.length=0;deck.gaps=[];seatSig='';sel=null;tgtPid=null;idleCbs=[];settling=false}
-let frameN=0,holdFrame=0,holdUntil=0,readyCbs=[];
+let frameN=0,holdFrame=0,holdUntil=0,readyCbs=[],halfCbs=[];
 const hold=ms=>{holdFrame=frameN;holdUntil=performance.now()+ms};
 const ready=()=>frameN-holdFrame>=24&&performance.now()>=holdUntil;
 const clk=new T.Clock();
-(function loop(){requestAnimationFrame(loop);const dt=Math.min(clk.getDelta(),.05);if($('screen-game').classList.contains('hidden'))return;frameN++;tick(dt);rd.render(sc,cam);if(readyCbs.length&&ready()){const l=readyCbs;readyCbs=[];l.forEach(f=>{try{f()}catch(x){console.error(x)}})}})();
-return{hold,ready,whenReady:f=>{readyCbs.push(f)},snap:()=>({you:you.cards.map(c=>RK[c.r]+SU[c.s]).sort(),opp:opps.map(h=>[h.pid,h.cards.length,h.set.cards.length]),deck:deck.cards.length,sets:you.set.cards.length}),fit,syncSeats,prepare,deal,success,fish,refill,book,setShadows:applyShadow,reconcile,settle,reset,idle,
+(function loop(){requestAnimationFrame(loop);const dt=Math.min(clk.getDelta(),.05);if($('screen-game').classList.contains('hidden'))return;frameN++;tick(dt);rd.render(sc,cam);if(halfCbs.length){const mv=moving.some(c=>c.mv&&c.mv.st==='fly'&&c.fly&&c.fly.t>=.5);if(mv||idle()){const l=halfCbs;halfCbs=[];l.forEach(f=>{try{f()}catch(x){console.error(x)}})}}if(readyCbs.length&&ready()){const l=readyCbs;readyCbs=[];l.forEach(f=>{try{f()}catch(x){console.error(x)}})}})();
+return{hold,ready,whenHalf:f=>{halfCbs.push(f)},whenReady:f=>{readyCbs.push(f)},snap:()=>({you:you.cards.map(c=>RK[c.r]+SU[c.s]).sort(),opp:opps.map(h=>[h.pid,h.cards.length,h.set.cards.length]),deck:deck.cards.length,sets:you.set.cards.length}),fit,syncSeats,prepare,deal,success,fish,refill,book,setShadows:applyShadow,reconcile,settle,reset,idle,
  whenIdle:f=>{idleCbs.push(f)},setSel:r=>{sel=r?RK.indexOf(r):null},setTarget:p=>{tgtPid=p},
  shake:name=>{const h=byPid[byName[name]];if(h){h.l.classList.remove('nope');void h.l.offsetWidth;h.l.classList.add('nope')}}}
 }
