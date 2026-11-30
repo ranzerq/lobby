@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Go Fish Online</title>
+<meta name="theme-color" content="#0f4d33">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Go Fish"><meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@500;600;700;800;900&display=swap">
 <meta property="og:type" content="website"><meta property="og:site_name" content="Go Fish Online"><meta property="og:title" content="Go Fish Online">
 <meta property="og:url" content="https://gofishex.github.io/lobby/">
 <meta property="og:image" content="https://file.garden/auxypIh_GSVvs_VS/New%20Project%20(15).png"><meta name="twitter:card" content="summary_large_image">
@@ -178,15 +185,15 @@
   @keyframes splashIn  { from { transform: scale(.4) rotate(-3deg); opacity: 0; } to { transform: scale(1); opacity: 1; } }
   @keyframes splashOut { from { transform: scale(1); opacity: 1; } to { transform: scale(.7); opacity: 0; } }
   .wave {
-    font-family: "Trebuchet MS", "Segoe UI Black", system-ui, sans-serif;
+    font-family: Outfit, "Trebuchet MS", "Segoe UI Black", system-ui, sans-serif;
     font-weight: 900; font-size: clamp(34px, 9vw, 92px); line-height: 1.15;
   }
   .wave .w { display: inline-block; white-space: nowrap; margin: 0 .14em; }
   .wave .l {
     display: inline-block;
     color: hsl(calc(var(--i) * 16 + 30), 95%, 62%);
-    text-shadow: 0 .06em 0 rgba(0,0,0,.4), 0 .2em .5em rgba(0,0,0,.45);
-    -webkit-text-stroke: .02em rgba(0,0,0,.35);
+    /* outline made from shadows: -webkit-text-stroke draws overlapping contours on variable fonts (the mobile glitch) */
+    text-shadow: .025em 0 0 rgba(0,0,0,.4), -.025em 0 0 rgba(0,0,0,.4), 0 -.025em 0 rgba(0,0,0,.4), 0 .06em 0 rgba(0,0,0,.45), 0 .2em .5em rgba(0,0,0,.45);
     /* cosine easing per half-cycle = a true sine-wave motion; staggered delay makes it travel like an arm wave */
     animation: wave 1.2s cubic-bezier(.37, 0, .63, 1) infinite;
     animation-delay: calc(var(--i) * -0.1s);
@@ -309,6 +316,7 @@
   .actionbar { grid-template-columns: 1fr; }
   #btnAsk { grid-column: 1 / -1; }
   #cntRow { display: flex; gap: 6px; } .cb { min-width: 46px; background: var(--btn2); border: 2px solid transparent; }
+  html, body { overscroll-behavior: none; }
   .cb.fake { color: rgba(255,255,255,.7); } .cb.fake.on { color: #fff; }
   .cb.on { border-color: var(--gold); background: var(--accent); } .tlabel { grid-column: 1 / -1; font-size: .72rem; color: var(--muted); }
   .fly { position: fixed; left: 0; top: 0; width: 36px; height: 50px; border-radius: 5px; border: 2px solid #fff; z-index: 400; pointer-events: none;
@@ -525,9 +533,14 @@
     <label class="small" for="vol">Music volume</label><input id="vol" type="range" min="0" max="100" value="25">
     <label class="small" for="sfxVol">Sound effects volume</label><input id="sfxVol" type="range" min="0" max="100" value="70">
     <label class="small" for="shadowSel">Shadows (pick Simple or Off if the felt flickers)</label><select id="shadowSel"><option value="auto">Auto</option><option value="soft">Soft (best looking)</option><option value="simple">Simple (compatible)</option><option value="off">Off (fastest)</option></select>
+    <label class="chk"><input id="vibOn" type="checkbox" checked> Vibrate when it’s my turn</label>
+    <div class="row"><button id="vibTest" class="secondary">Test vibration</button></div><div id="vibInfo" class="small muted"></div>
+    <button id="btnInstall" class="secondary hidden" style="width:100%">📲 Install as an app</button>
+    <div id="iosHint" class="small muted hidden">To install on an iPhone or iPad: tap Share, then “Add to Home Screen”.</div>
     <div id="hostOnly" class="hidden">
       <label class="small" for="mp3">Host: play an MP3 for everyone (max 6 MB)</label><input id="mp3" type="file" accept="audio/*">
       <label class="chk"><input id="allowMid" type="checkbox" checked> Allow joining mid-game</label>
+      <label class="chk"><input id="noPid" type="checkbox"> Testing: ignore player IDs (lets several tabs of one browser join as different players; switches itself off for the next room)</label>
     </div>
     <div class="ver">Version <span class="vtxt"></span></div>
   </div>
@@ -544,7 +557,7 @@
 /* ==================================================================
    1. CONSTANTS & SMALL HELPERS
    ================================================================== */
-const VERSION = '4.2';                                // bump on every release: old cached pages get a clear 'refresh' message
+const VERSION = '4.3';                                // bump on every release: old cached pages get a clear 'refresh' message
 const PEER_OPTS = {};                              // TURN slot (off): { config: { iceServers: [ {urls:'stun:stun.l.google.com:19302'}, /* {urls:'turn:...',username:'',credential:''} */ ] } }
 const PEER_PREFIX = 'exactgofish-';                 // makes our room IDs unlikely to collide on the public broker
 const CODE_CHARS  = 'ABCDEFGHJKMNPQRSTUVWXYZ';           // letters only, no confusing I/L/O (23^5 codes)
@@ -874,6 +887,7 @@ function broadcast() {
 function createRoom() {
   myName = $('inName').value.trim() || 'Host';
   isHost = true;
+  hostIgnorePid = false; $('noPid').checked = false;
   setStatus('Creating room…');
   $('btnCreate').disabled = $('btnJoin').disabled = true;
   tryCreatePeer(0);
@@ -917,13 +931,18 @@ function onHostData(conn, msg) {
   conn._seen = Date.now();
   if (msg.type === 'join') {
     if (conn._pid !== undefined) return;
-    if (msg.v !== VERSION) return rejectConn(conn, 'Your page is out of date. Refresh it (Ctrl+F5, or reload twice on phones) and join again.');
+    if (msg.v !== VERSION) return rejectConn(conn, 'Your page is out of date. Refresh it (Ctrl+F5, or reload twice on phones; if you installed the app, close it fully and reopen it) and join again.');
     const tok = String(msg.token || '');
     const pid = /^[0-9a-f]{32}$/.test(String(msg.pid || '')) ? String(msg.pid) : '';
-    if ((tok && G.kicked.includes(tok)) || (pid && G.kicked.includes(pid))) return rejectConn(conn, 'You were kicked from this game.');
-    // Your seat is found by your browser's player ID (or the room token). The name you type never matters, so nobody can take your seat by typing your name.
-    let who = (pid && G.players.find(x => x.id !== 0 && x.pid === pid)) || (tok && G.players.find(x => x.token === tok));
+    const usePid = pid && !hostIgnorePid;              // host's testing switch (several tabs of one browser share one ID)
+    // Seat lookup order: 1) this browser's player ID, 2) the room token, 3) the same name on a disconnected seat (switching devices).
+    let who = (usePid && G.players.find(x => x.id !== 0 && x.pid === pid)) || (tok && G.players.find(x => x.token === tok));
+    if (!who && G.phase !== 'lobby') {                 // lost your saved login? reclaim your own disconnected seat by name (never needs deck space)
+      const nm = String(msg.name || '').trim().toLowerCase();
+      who = nm && G.players.find(x => x.id !== 0 && !x.connected && x.name.toLowerCase() === nm);
+    }
     if (who) {                                         // RECONNECT: same seat, same cards
+      if (usePid) who.pid = pid;                       // a new device takes over the seat's ID too
       try { if (who.conn && who.conn !== conn) who.conn.close(); } catch (e) {}
       who.conn = conn; who.connected = true; who.grace = false; who.graceEnd = 0;
       emit({ t: 'back', name: who.name });
@@ -933,7 +952,7 @@ function onHostData(conn, msg) {
       if (G.phase === 'playing' && !G.allowMid) return rejectConn(conn, 'The host has turned off joining mid-game.');
       if (G.phase === 'playing' && G.deck.length < HAND_SIZE) return rejectConn(conn, 'Too few cards left in the deck to join.');
       who = newPlayer(G.nextId++, uniqueName(msg.name), conn);
-      who.pid = pid;
+      who.pid = usePid ? pid : '';
       G.players.push(who);
       if (G.phase === 'playing') { who.hand = G.deck.splice(-HAND_SIZE); who.dealt = who.hand.map(c => c.rank + c.suit); sortHand(who); settle(who); emit({ t: 'joined', name: who.name, pid: who.id, n: who.dealt.length }); }
     }
@@ -987,7 +1006,6 @@ function kickPlayer(pid) {
   G.players.splice(idx, 1);
   if (idx < G.turn) G.turn--;
   if (G.turn >= G.players.length) G.turn = 0;
-  G.kicked.push(p.token); if (p.pid) G.kicked.push(p.pid);
   try { p.conn && p.conn.send({ type: 'kicked' }); const c = p.conn; setTimeout(() => { try { c.close(); } catch (e) {} }, 400); } catch (e) {}
   if (G.phase === 'playing') {
     if (G.players.length < 2) { const q = G.players[0]; G.phase = 'over'; G.winners = [q.id]; emit({ t: 'over', names: [q.name], max: q.books.length, stalled: false }); }
@@ -1095,6 +1113,7 @@ hostInit = function () { const r = _hostInit0.apply(this, arguments); if (G && G
 let sessionTok = '', retries = 0, kickedOut = false;
 /** Persistent per-browser player ID. It is random, never shown, and never sent to other players: the host uses it to put you back in your own seat. */
 let _pidMem = '';
+let hostIgnorePid = false;                            // host-only testing switch, never saved: off again after a reload or a new room
 function getPid() {
   let v = getLS('gf_pid', '');
   if (!/^[0-9a-f]{32}$/.test(v)) {
@@ -1768,7 +1787,10 @@ function playEvent(e, done) {
 
 /* ---------- whose turn it is (bottom-left) + the final leaderboard ---------- */
 let overFor = '';
-function buzz(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) {} }   // Android/desktop Chrome only; iOS Safari has no vibration API
+let vibOn = getLS('gf_vib', '1') !== '0';
+const vibSupported = () => typeof navigator.vibrate === 'function';
+/** Android Chrome/Firefox/Samsung only: iPhone and iPad browsers have no vibration API at all. Returns true if the browser accepted it. */
+function buzz(p, force) { try { return (vibOn || force) && vibSupported() && navigator.vibrate(p) === true; } catch (e) { return false; } }
 function applyStatus() {
   const s = lastState;
   if (!s || s.phase === 'lobby') return;
@@ -1998,6 +2020,22 @@ document.addEventListener('pointerdown', e => { const b = e.target.closest && e.
 $('roomTag').onclick = () => { const code = lastState ? lastState.roomCode : ''; if (navigator.clipboard) navigator.clipboard.writeText(code).then(() => toast('Room code copied!'), () => toast('Room code: ' + code)); else toast('Room code: ' + code); };
 $('shadowSel').value = getLS('gf_shadow', 'auto');
 $('shadowSel').onchange = e => { setLS('gf_shadow', e.target.value); if (V) V.setShadows(e.target.value); };
+/* ---------- vibration settings ---------- */
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+$('vibOn').checked = vibOn;
+$('vibOn').onchange = e => { vibOn = e.target.checked; setLS('gf_vib', vibOn ? '1' : '0'); };
+$('vibInfo').textContent = vibSupported() ? 'This browser can vibrate. If the test does nothing, check the phone’s vibration or touch-feedback setting.' : (isIOS ? 'iPhones and iPads don’t let web pages vibrate, so only the chime plays there.' : 'This browser doesn’t support vibration.');
+$('vibTest').onclick = () => { const ok = buzz([200, 80, 200], true); toast(ok ? 'Vibrating…' : vibSupported() ? 'The browser refused to vibrate. Tap the page first, then try again.' : 'This browser can’t vibrate.'); };
+/* ---------- PWA: service worker + install button ---------- */
+(function pwa() {
+  const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  let deferred = null;
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; if (!standalone()) $('btnInstall').classList.remove('hidden'); });
+  window.addEventListener('appinstalled', () => { deferred = null; $('btnInstall').classList.add('hidden'); toast('Installed!'); });
+  $('btnInstall').onclick = async () => { if (!deferred) return; deferred.prompt(); try { await deferred.userChoice; } catch (e) {} deferred = null; $('btnInstall').classList.add('hidden'); };
+  if (isIOS && !standalone()) $('iosHint').classList.remove('hidden');
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
 $('sfxVol').value = getLS('gf_sfx', 70); A.setVol(Number($('sfxVol').value) / 100);
 $('sfxVol').oninput = e => { A.setVol(e.target.value / 100); setLS('gf_sfx', e.target.value); };
 
@@ -2042,6 +2080,7 @@ function applyBg(c) {
   const S = Math.max(25, Math.min(75, Math.round(s * 100))), L = Math.max(10, Math.min(34, Math.round(l * 100)));
   const root = document.documentElement.style, hsl = (sat, lig) => 'hsl(' + h + ' ' + sat + '% ' + lig + '%)';
   root.setProperty('--felt', '#' + m[1]);
+  const tc = document.querySelector('meta[name="theme-color"]'); if (tc) tc.content = '#' + m[1];
   root.setProperty('--felt-dark', hsl(S, Math.round(L * .62)));
   root.setProperty('--panel', hsl(S, L + 5));
   root.setProperty('--panel-border', hsl(S, Math.min(58, L + 13)));
