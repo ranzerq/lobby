@@ -309,6 +309,7 @@
   .actionbar { grid-template-columns: 1fr; }
   #btnAsk { grid-column: 1 / -1; }
   #cntRow { display: flex; gap: 6px; } .cb { min-width: 46px; background: var(--btn2); border: 2px solid transparent; }
+  .cb.fake { color: rgba(255,255,255,.7); } .cb.fake.on { color: #fff; }
   .cb.on { border-color: var(--gold); background: var(--accent); } .tlabel { grid-column: 1 / -1; font-size: .72rem; color: var(--muted); }
   .fly { position: fixed; left: 0; top: 0; width: 36px; height: 50px; border-radius: 5px; border: 2px solid #fff; z-index: 400; pointer-events: none;
     background: repeating-linear-gradient(45deg,#2b4fa8 0 4px,#1f3b80 4px 8px); box-shadow: 0 8px 16px #0007; }
@@ -543,7 +544,7 @@
 /* ==================================================================
    1. CONSTANTS & SMALL HELPERS
    ================================================================== */
-const VERSION = '4.1';                                // bump on every release: old cached pages get a clear 'refresh' message
+const VERSION = '4.2';                                // bump on every release: old cached pages get a clear 'refresh' message
 const PEER_OPTS = {};                              // TURN slot (off): { config: { iceServers: [ {urls:'stun:stun.l.google.com:19302'}, /* {urls:'turn:...',username:'',credential:''} */ ] } }
 const PEER_PREFIX = 'exactgofish-';                 // makes our room IDs unlikely to collide on the public broker
 const CODE_CHARS  = 'ABCDEFGHJKMNPQRSTUVWXYZ';           // letters only, no confusing I/L/O (23^5 codes)
@@ -771,7 +772,7 @@ function handleMove(pid, msg) {
   if (own < 1) return 'You can only ask for a rank you already hold.';
   const count = msg.count;
   if (!Number.isInteger(count) || count < 1 || count > 4) return 'Guess a number between 1 and 4.';
-  if (count > 4 - own) return 'Impossible guess: you hold ' + own + ' of that rank, so they can have at most ' + (4 - own) + '.';
+  // Counts above 4-own are allowed on purpose: a bluff. It can never be exact, so it is always a miss (Go Fish), and nobody can tell it from an honest miss.
 
   // Announce the ask now; resolve it after ASK_DELAY so everyone can read it before the answer appears.
   p.stats.asks++;
@@ -918,12 +919,10 @@ function onHostData(conn, msg) {
     if (conn._pid !== undefined) return;
     if (msg.v !== VERSION) return rejectConn(conn, 'Your page is out of date. Refresh it (Ctrl+F5, or reload twice on phones) and join again.');
     const tok = String(msg.token || '');
-    if (tok && G.kicked.includes(tok)) return rejectConn(conn, 'You were kicked from this game.');
-    let who = tok && G.players.find(x => x.token === tok);
-    if (!who && G.phase !== 'lobby') {                 // lost your saved login? reclaim your own disconnected seat by name (never needs deck space)
-      const nm = String(msg.name || '').trim().toLowerCase();
-      who = nm && G.players.find(x => x.id !== 0 && !x.connected && x.name.toLowerCase() === nm);
-    }
+    const pid = /^[0-9a-f]{32}$/.test(String(msg.pid || '')) ? String(msg.pid) : '';
+    if ((tok && G.kicked.includes(tok)) || (pid && G.kicked.includes(pid))) return rejectConn(conn, 'You were kicked from this game.');
+    // Your seat is found by your browser's player ID (or the room token). The name you type never matters, so nobody can take your seat by typing your name.
+    let who = (pid && G.players.find(x => x.id !== 0 && x.pid === pid)) || (tok && G.players.find(x => x.token === tok));
     if (who) {                                         // RECONNECT: same seat, same cards
       try { if (who.conn && who.conn !== conn) who.conn.close(); } catch (e) {}
       who.conn = conn; who.connected = true; who.grace = false; who.graceEnd = 0;
@@ -934,6 +933,7 @@ function onHostData(conn, msg) {
       if (G.phase === 'playing' && !G.allowMid) return rejectConn(conn, 'The host has turned off joining mid-game.');
       if (G.phase === 'playing' && G.deck.length < HAND_SIZE) return rejectConn(conn, 'Too few cards left in the deck to join.');
       who = newPlayer(G.nextId++, uniqueName(msg.name), conn);
+      who.pid = pid;
       G.players.push(who);
       if (G.phase === 'playing') { who.hand = G.deck.splice(-HAND_SIZE); who.dealt = who.hand.map(c => c.rank + c.suit); sortHand(who); settle(who); emit({ t: 'joined', name: who.name, pid: who.id, n: who.dealt.length }); }
     }
@@ -987,7 +987,7 @@ function kickPlayer(pid) {
   G.players.splice(idx, 1);
   if (idx < G.turn) G.turn--;
   if (G.turn >= G.players.length) G.turn = 0;
-  G.kicked.push(p.token);
+  G.kicked.push(p.token); if (p.pid) G.kicked.push(p.pid);
   try { p.conn && p.conn.send({ type: 'kicked' }); const c = p.conn; setTimeout(() => { try { c.close(); } catch (e) {} }, 400); } catch (e) {}
   if (G.phase === 'playing') {
     if (G.players.length < 2) { const q = G.players[0]; G.phase = 'over'; G.winners = [q.id]; emit({ t: 'over', names: [q.name], max: q.books.length, stalled: false }); }
@@ -1093,6 +1093,17 @@ hostInit = function () { const r = _hostInit0.apply(this, arguments); if (G && G
    6. GUEST: NETWORKING
    ================================================================== */
 let sessionTok = '', retries = 0, kickedOut = false;
+/** Persistent per-browser player ID. It is random, never shown, and never sent to other players: the host uses it to put you back in your own seat. */
+let _pidMem = '';
+function getPid() {
+  let v = getLS('gf_pid', '');
+  if (!/^[0-9a-f]{32}$/.test(v)) {
+    v = _pidMem || Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+    setLS('gf_pid', v);
+  }
+  _pidMem = v;
+  return v;
+}
 function saveSession() { setLS('gf_session', JSON.stringify({ code: roomCode, token: sessionTok, name: myName })); }
 function joinRoom(codeIn, tokIn, isRetry) {
   myName = $('inName').value.trim() || myName || 'Guest';
@@ -1117,7 +1128,7 @@ function joinRoom(codeIn, tokIn, isRetry) {
   peer = new Peer(undefined, PEER_OPTS);
   peer.on('open', () => {
     hostConn = peer.connect(PEER_PREFIX + code, { reliable: true });
-    hostConn.on('open', () => hostConn.send({ type: 'join', name: myName, token: sessionTok, v: VERSION }));
+    hostConn.on('open', () => hostConn.send({ type: 'join', name: myName, token: sessionTok, pid: getPid(), v: VERSION }));
     hostConn.on('data', msg => {
       if (!msg || typeof msg !== 'object') return;
       lastHostMsg = Date.now();
@@ -1757,6 +1768,7 @@ function playEvent(e, done) {
 
 /* ---------- whose turn it is (bottom-left) + the final leaderboard ---------- */
 let overFor = '';
+function buzz(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) {} }   // Android/desktop Chrome only; iOS Safari has no vibration API
 function applyStatus() {
   const s = lastState;
   if (!s || s.phase === 'lobby') return;
@@ -1776,8 +1788,8 @@ function applyStatus() {
       retrigger(el, 'pop');
       clearTimeout(remT);
       if (cls === 'st-mine') {                          // your turn: chime now, and a gentle reminder if you dawdle
-        A.turn();
-        remT = setTimeout(() => { const q = lastState; if (q && q.phase === 'playing' && q.turnId === q.you.id && !q.busy && !asking) A.turn(); }, 45000);
+        A.turn(); buzz([160, 70, 160]);
+        remT = setTimeout(() => { const q = lastState; if (q && q.phase === 'playing' && q.turnId === q.you.id && !q.busy && !asking) { A.turn(); buzz(120); } }, 45000);
       }
     }
   }
@@ -1910,11 +1922,11 @@ function refreshForm(state) {
   if (!state.players.some(p => p.id === tgt && p.id !== me && p.cardCount > 0)) { tgt = null; if (V) V.setTarget(null); }
   updateCountOptions();
 }
-/** 1/2/3 buttons. You must hold >=1, so the opponent has at most 4-own: grey out the rest. */
+/** 1/2/3 buttons. You must hold >=1, so an honest count is at most 4-own; the higher counts are bluffs and stay clickable (slightly dimmed). */
 function updateCountOptions() {
   const own = selR ? (handCounts[selR] || 0) : 0, max = own ? 4 - own : 0;
-  if (cnt > max) cnt = max || null;
-  $('cntRow').innerHTML = [1, 2, 3].map(n => '<button class="cb' + (cnt === n ? ' on' : '') + '" data-n="' + n + '"' + (n > max ? ' disabled' : '') + '>' + n + '</button>').join('');
+  if (!own) cnt = null;                                // no rank picked yet: nothing to count
+  $('cntRow').innerHTML = [1, 2, 3].map(n => '<button class="cb' + (cnt === n ? ' on' : '') + (own && n > max ? ' fake' : '') + '" data-n="' + n + '"' + (own ? '' : ' disabled') + '>' + n + '</button>').join('');
   $('askRank').textContent = selR ? rankWord(selR) : '—';
   updateAsk();
 }
