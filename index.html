@@ -10,7 +10,7 @@
 <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Go Fish"><meta name="apple-mobile-web-app-status-bar-style" content="black">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@500;600;700;800;900&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@500;600;700;800;900&family=Fira+Sans:wght@700&display=swap">
 <meta property="og:type" content="website"><meta property="og:site_name" content="Go Fish Online"><meta property="og:title" content="Go Fish Online">
 <meta property="og:url" content="https://gofishex.github.io/lobby/">
 <meta property="og:image" content="https://file.garden/auxypIh_GSVvs_VS/New%20Project%20(15).png"><meta name="twitter:card" content="summary_large_image">
@@ -185,15 +185,15 @@
   @keyframes splashIn  { from { transform: scale(.4) rotate(-3deg); opacity: 0; } to { transform: scale(1); opacity: 1; } }
   @keyframes splashOut { from { transform: scale(1); opacity: 1; } to { transform: scale(.7); opacity: 0; } }
   .wave {
-    font-family: Outfit, "Trebuchet MS", "Segoe UI Black", system-ui, sans-serif;
-    font-weight: 900; font-size: clamp(34px, 9vw, 92px); line-height: 1.15;
+    font-family: "Fira Sans", "Trebuchet MS", "Segoe UI Black", system-ui, sans-serif;   /* a static font loaded for everyone, close to the old Trebuchet look */
+    font-weight: 700; font-size: clamp(34px, 9vw, 92px); line-height: 1.15;
   }
   .wave .w { display: inline-block; white-space: nowrap; margin: 0 .14em; }
   .wave .l {
     display: inline-block;
     color: hsl(calc(var(--i) * 16 + 30), 95%, 62%);
-    /* outline made from shadows: -webkit-text-stroke draws overlapping contours on variable fonts (the mobile glitch) */
-    text-shadow: .025em 0 0 rgba(0,0,0,.4), -.025em 0 0 rgba(0,0,0,.4), 0 -.025em 0 rgba(0,0,0,.4), 0 .06em 0 rgba(0,0,0,.45), 0 .2em .5em rgba(0,0,0,.45);
+    text-shadow: 0 .06em 0 rgba(0,0,0,.4), 0 .2em .5em rgba(0,0,0,.45);
+    -webkit-text-stroke: .02em rgba(0,0,0,.35);
     /* cosine easing per half-cycle = a true sine-wave motion; staggered delay makes it travel like an arm wave */
     animation: wave 1.2s cubic-bezier(.37, 0, .63, 1) infinite;
     animation-delay: calc(var(--i) * -0.1s);
@@ -317,6 +317,17 @@
   #btnAsk { grid-column: 1 / -1; }
   #cntRow { display: flex; gap: 6px; } .cb { min-width: 46px; background: var(--btn2); border: 2px solid transparent; }
   html, body { overscroll-behavior: none; }
+  #roomTag small { display: block; font-size: .62em; font-weight: 600; letter-spacing: .06em; opacity: .8; line-height: 1.1; }
+  .changelog { margin-top: 14px; text-align: left; } .changelog summary { cursor: pointer; color: var(--muted); font-size: .85rem; }
+  .changelog h4 { margin: 10px 0 2px; font-size: .85rem; } .changelog ul { margin: 2px 0 6px 18px; padding: 0; font-size: .82rem; color: var(--muted); }
+  #changelogBody { max-height: 38vh; overflow: auto; }
+  #lbModal { position: fixed; inset: 0; z-index: 210; background: #000b; display: flex; align-items: center; justify-content: center; padding: 12px; }
+  #lbModal .box { background: var(--panel); border: 1px solid var(--panel-border); border-radius: 14px; width: min(560px, 100%); max-height: 90vh; display: flex; flex-direction: column; padding: 14px; gap: 10px; }
+  #lbModal .lbhead { display: flex; justify-content: space-between; align-items: center; gap: 10px; } #lbModal h2 { margin: 0; font-size: 1.2rem; }
+  #lbTabs { display: flex; gap: 6px; flex-wrap: wrap; } #lbTabs button { padding: 6px 10px; min-height: 0; font-size: .85rem; border-radius: 999px; } #lbTabs button.on { outline: 2px solid var(--gold); }
+  #lbBody { overflow: auto; } .lbrow { display: flex; gap: 10px; align-items: baseline; padding: 7px 4px; border-bottom: 1px solid var(--panel-border); }
+  .lbrow b { min-width: 1.6em; color: var(--gold); } .lbrow .n { flex: 1; font-weight: 700; } .lbrow .v { color: var(--muted); font-size: .85rem; text-align: right; }
+  #lbBody select, #lbBody .admin-btn { width: 100%; margin: 4px 0 10px; }
   .cb.fake { color: rgba(255,255,255,.7); } .cb.fake.on { color: #fff; }
   .cb.on { border-color: var(--gold); background: var(--accent); } .tlabel { grid-column: 1 / -1; font-size: .72rem; color: var(--muted); }
   .fly { position: fixed; left: 0; top: 0; width: 36px; height: 50px; border-radius: 5px; border: 2px solid #fff; z-index: 400; pointer-events: none;
@@ -477,6 +488,7 @@
   <div class="panel">
     <div class="muted">Share this Room ID with your friends:</div>
     <div class="roomcode" id="lobbyCode">-----</div>
+    <div class="muted" id="lobbyTime" style="font-size:.85rem"></div>
     <div class="row" style="justify-content:center"><button id="btnCopy" class="secondary">Copy Room ID</button><button id="btnInvite">Copy invite link</button></div>
   </div>
   <div class="panel">
@@ -487,6 +499,7 @@
       <button id="btnStart">Start Game</button>
     </div>
     <div id="lobbyHint" class="muted" style="margin-top:8px"></div>
+    <details class="changelog"><summary>📜 What’s new</summary><div id="changelogBody"></div></details>
     <div class="ver">Version <span class="vtxt"></span></div>
   </div>
 </div>
@@ -533,13 +546,17 @@
     <label class="small" for="vol">Music volume</label><input id="vol" type="range" min="0" max="100" value="25">
     <label class="small" for="sfxVol">Sound effects volume</label><input id="sfxVol" type="range" min="0" max="100" value="70">
     <label class="small" for="shadowSel">Shadows (pick Simple or Off if the felt flickers)</label><select id="shadowSel"><option value="auto">Auto</option><option value="soft">Soft (best looking)</option><option value="simple">Simple (compatible)</option><option value="off">Off (fastest)</option></select>
+    <button id="btnLb" class="secondary hidden" style="width:100%">🏆 Leaderboard</button>
+    <label class="chk"><input id="stackRanksChk" type="checkbox"> Show each player’s stacks as ranks (A K Q J 10…) instead of a count</label>
     <label class="chk"><input id="vibOn" type="checkbox" checked> Vibrate when it’s my turn</label>
-    <div class="row"><button id="vibTest" class="secondary">Test vibration</button></div><div id="vibInfo" class="small muted"></div>
+    <div id="vibInfo" class="small muted"></div>
     <button id="btnInstall" class="secondary hidden" style="width:100%">📲 Install as an app</button>
     <div id="iosHint" class="small muted hidden">To install on an iPhone or iPad: tap Share, then “Add to Home Screen”.</div>
     <div id="hostOnly" class="hidden">
       <label class="small" for="mp3">Host: play an MP3 for everyone (max 6 MB)</label><input id="mp3" type="file" accept="audio/*">
       <label class="chk"><input id="allowMid" type="checkbox" checked> Allow joining mid-game</label>
+      <label class="small" for="hostPick">Host: hand hosting over to</label>
+      <div class="row"><select id="hostPick"></select><button id="btnHandOver" class="secondary">👑 Hand over</button></div>
       <label class="chk"><input id="noPid" type="checkbox"> Testing: ignore player IDs (lets several tabs of one browser join as different players; switches itself off for the next room)</label>
     </div>
     <div class="ver">Version <span class="vtxt"></span></div>
@@ -557,7 +574,9 @@
 /* ==================================================================
    1. CONSTANTS & SMALL HELPERS
    ================================================================== */
-const VERSION = '4.3';                                // bump on every release: old cached pages get a clear 'refresh' message
+const VERSION = '4.5';
+/** Address of your leaderboard server (what `tailscale funnel` printed), e.g. 'https://yourlaptop.tailxxxx.ts.net'. Leave '' to switch the leaderboard off. */
+const LB_URL = '';                                // bump on every release: old cached pages get a clear 'refresh' message
 const PEER_OPTS = {};                              // TURN slot (off): { config: { iceServers: [ {urls:'stun:stun.l.google.com:19302'}, /* {urls:'turn:...',username:'',credential:''} */ ] } }
 const PEER_PREFIX = 'exactgofish-';                 // makes our room IDs unlikely to collide on the public broker
 const CODE_CHARS  = 'ABCDEFGHJKMNPQRSTUVWXYZ';           // letters only, no confusing I/L/O (23^5 codes)
@@ -633,6 +652,7 @@ let myId      = null;       // my player id inside the game
 let roomCode  = '';
 let G         = null;       // (host only) the MASTER GAME STATE – never leaves this tab
 let lastState = null;       // last sanitized state rendered (host and guests)
+let hostGen = 0, deputySnap = null, hostGoneSeen = false, following = false, takingOver = false, snapTimer = null, snapTo = null, clockInfo = { ms: 0, run: false, at: 0 };
 let joined    = false;      // guest: have we received our first state yet?
 let asking    = false;      // UI lock to prevent double-submitting a move
 
@@ -650,9 +670,12 @@ let asking    = false;      // UI lock to prevent double-submitting a move
 /* ==================================================================
    3. HOST: GAME ENGINE  (rules unchanged; announcements are now structured events)
    ================================================================== */
+const freshStats = () => ({ asks: 0, hits: 0, best: 0, lucky: 0, streak: 0, bstreak: 0 });
+/** Final order: more stacks, then more pulls, then a better pull ratio, then name, then seat. It can never be a tie. */
+function cmpRank(x, y) { return (y.b - x.b) || (y.h - x.h) || (y.h * x.a - x.h * y.a) || (x.name < y.name ? -1 : x.name > y.name ? 1 : 0) || (x.id - y.id); }
 function newPlayer(id, name, conn) {
   const token = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
-  return { id, name, conn, token, hand: [], books: [], connected: true, note: '', grace: false, graceEnd: 0, stash: [], chat: [], mute: 0, stats: { asks: 0, hits: 0, best: 0, lucky: 0 } };
+  return { id, name, conn, token, hand: [], books: [], connected: true, note: '', grace: false, graceEnd: 0, stash: [], chat: [], mute: 0, stats: freshStats(), priv: { hon: 0, blf: 0 }, hadZero: false };
 }
 function uniqueName(raw) {
   const base = (String(raw || '').trim().slice(0, 16)) || 'Player';
@@ -666,7 +689,7 @@ const curPlayer = () => G.players[G.turn];
 const byId = id => G.players.find(p => p.id === id);
 
 function hostInit() {
-  G = { phase: 'lobby', players: [], deck: [], turn: 0, events: [], seq: 0, nextId: 1, winners: [], allowMid: true, kicked: [], music: DEFAULT_MUSIC_URL ? { name: 'Default track', startedAt: Date.now() } : null, handSize: HAND_SIZE };
+  G = { phase: 'lobby', players: [], deck: [], turn: 0, events: [], seq: 0, nextId: 1, createdAt: Date.now(), winners: [], allowMid: true, kicked: [], music: DEFAULT_MUSIC_URL ? { name: 'Default track', startedAt: Date.now() } : null, handSize: HAND_SIZE };
   const me = newPlayer(0, uniqueName(myName), null);   // the host is always player id 0
   G.players.push(me);
   myId = 0;
@@ -677,8 +700,8 @@ function startGame() {
   if (!isHost || G.phase !== 'lobby') return;
   if (G.players.length < 4) { toast('You need at least 4 players (4 to 8) to start.'); return; }
   G.deck = shuffle(makeDeck());
-  G.events = []; G.winners = [];
-  G.players.forEach(p => { p.hand = []; p.books = []; p.note = ''; p.stats = { asks: 0, hits: 0, best: 0, lucky: 0 }; });
+  G.events = []; G.winners = []; G.pairs = {}; G.result = null; G.startedAt = Date.now();
+  G.players.forEach(p => { p.hand = []; p.books = []; p.note = ''; p.stats = freshStats(); p.priv = { hon: 0, blf: 0 }; p.hadZero = false; });
   G.phase = 'playing';
   // One card at a time, round-robin. The gap shrinks only for big tables so a deal never takes more than ~8s.
   const total = G.players.length * HAND_SIZE, gap = Math.min(380, Math.floor(10000 / total)), dur = 1300, order = [];
@@ -714,7 +737,9 @@ function settle(p) {
   topUp(p);
 }
 function topUp(p) {
-  if (p.hand.length > 0 || G.deck.length === 0) return;
+  if (p.hand.length > 0) return;
+  p.hadZero = true;                                    // lost every card at some point (matters for the leaderboard if they leave)
+  if (G.deck.length === 0) return;
   const c = G.deck.pop(); p.hand.push(c); sortHand(p);
   p.note = (p.note ? p.note + ' ' : '') + 'You ran out of cards, so you drew ' + cardStr(c) + '.';
   emit({ t: 'refill', name: p.name, n: 1, deck: G.deck.length });
@@ -725,6 +750,16 @@ function passTurn() {
   G.turn = (G.turn + 1) % G.players.length;
 }
 
+/** One summary of a finished game. Every player's page reports it to the leaderboard; the server only counts it when enough players report the identical result. */
+function buildResult(stalled) {
+  return {
+    gid: Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join(''),
+    ts: Date.now(), dur: Date.now() - (G.startedAt || Date.now()), stalled: !!stalled,
+    players: G.players.map(p => ({ id: p.id, name: p.name, books: p.books.length, asks: p.stats.asks, hits: p.stats.hits, best: p.stats.best, lucky: p.stats.lucky, bstreak: p.stats.bstreak, counts: !!(p.connected || p.hadZero) })),
+    winners: G.winners.slice(),
+    pairs: Object.keys(G.pairs || {}).map(k => { const [a, b] = k.split('>'); return [Number(a), Number(b), G.pairs[k].n, G.pairs[k].c]; })
+  };
+}
 /** The game ends when all 13 books exist, or when 1 (or 0) players still hold cards: a lone player has nobody to ask, and the draw pile is simply ignored. */
 function checkOver() {
   if (G.phase !== 'playing') return G.phase === 'over';
@@ -734,9 +769,12 @@ function checkOver() {
 
   G.phase = 'over';
   const max = Math.max(...G.players.map(p => p.books.length));
-  G.winners = G.players.filter(p => p.books.length === max).map(p => p.id);
-  const names = G.players.filter(p => G.winners.includes(p.id)).map(p => p.name);
-  emit({ t: 'over', names, max, stalled });
+  const ordered = G.players.slice().sort((a, b) => cmpRank({ b: a.books.length, h: a.stats.hits, a: a.stats.asks, name: a.name, id: a.id }, { b: b.books.length, h: b.stats.hits, a: b.stats.asks, name: b.name, id: b.id }));
+  const tb = G.players.filter(p => p.books.length === max).length > 1;          // the top spot was decided on pulls
+  G.winners = [ordered[0].id];
+  G.endedAt = Date.now();
+  G.result = buildResult(stalled);
+  emit({ t: 'over', names: [ordered[0].name], max, stalled, tb });
   return true;
 }
 
@@ -788,6 +826,7 @@ function handleMove(pid, msg) {
   // Counts above 4-own are allowed on purpose: a bluff. It can never be exact, so it is always a miss (Go Fish), and nobody can tell it from an honest miss.
 
   // Announce the ask now; resolve it after ASK_DELAY so everyone can read it before the answer appears.
+  if (count <= 4 - own) p.priv.hon++; else p.priv.blf++;
   p.stats.asks++;
   emit({ t: 'ask', name: p.name, tname: t.name, rank, count });
   G.busy = 'ask'; G.busyWho = t.name;
@@ -808,6 +847,8 @@ function resolveMove(p, t, rank, count) {
     p.note = 'You received ' + theirs.map(cardStr).join(' ') + ' from ' + t.name + '.';
     t.note = p.name + ' took your ' + theirs.map(cardStr).join(' ') + '.';
     p.stats.hits++; p.stats.best = Math.max(p.stats.best, count);
+    p.stats.streak++; p.stats.bstreak = Math.max(p.stats.bstreak, p.stats.streak);
+    const pk = p.id + '>' + t.id; const pr = G.pairs[pk] || (G.pairs[pk] = { n: 0, c: 0 }); pr.n++; pr.c += count;
     emit({ t: 'success', name: p.name, tname: t.name, rank, count, phrase: randInt(PULL_PHRASES.length) });
     settle(p);
     topUp(t);                                          // the player who lost their last cards draws 1
@@ -815,6 +856,7 @@ function resolveMove(p, t, rank, count) {
     broadcast();
   } else {
     // ---- MISS: fish straight away, so the next turn is available the moment the miss is revealed ----
+    p.stats.streak = 0;
     emit({ t: 'fail', name: p.name, tname: t.name, rank, count, phrase: randInt(FAIL_PHRASES.length) });
     finishFish(p, rank);
   }
@@ -841,8 +883,8 @@ function finishFish(p, rank) {
 function resetToLobby() {
   if (!isHost || G.phase !== 'over') return;
   G.players = G.players.filter(p => p.connected);
-  G.players.forEach(p => { p.hand = []; p.books = []; p.note = ''; p.stats = { asks: 0, hits: 0, best: 0, lucky: 0 }; });
-  G.deck = []; G.events = []; G.winners = []; G.phase = 'lobby';
+  G.players.forEach(p => { p.hand = []; p.books = []; p.note = ''; p.stats = freshStats(); p.priv = { hon: 0, blf: 0 }; p.hadZero = false; });
+  G.deck = []; G.events = []; G.winners = []; G.result = null; G.phase = 'lobby';
   broadcast();
 }
 
@@ -867,7 +909,9 @@ function buildStateFor(p) {
     players: G.players.map(q => ({ id: q.id, name: q.name, cardCount: q.hand.length, books: q.books.slice(), connected: q.connected, stats: q.stats, graceLeft: Math.max(0, q.graceEnd - Date.now()) })),
     events: G.events,
     winners: G.winners,
-    you: { id: p.id, hand: p.hand, note: p.note, deal: p.dealt || [] }
+    result: G.phase === 'over' ? (G.result || null) : null,
+    clock: (() => { const now = Date.now(), st = G.startedAt || now; return G.phase === 'lobby' ? { ms: now - (G.createdAt || now), run: true } : G.phase === 'over' ? { ms: (G.endedAt || now) - st, run: false } : { ms: now - st, run: true }; })(),
+    you: { id: p.id, hand: p.hand, note: p.note, deal: p.dealt || [], priv: p.priv, seatPids: (p.id === 0 && G.phase === 'over') ? Object.fromEntries(G.players.filter(q => q.id !== 0 && q.pid).map(q => [q.id, q.pid])) : null }
   };
 }
 /** Send each guest their personal view; render the host's own view locally. */
@@ -877,7 +921,8 @@ function broadcast() {
       try { p.conn.send({ type: 'state', state: buildStateFor(p) }); } catch (e) { console.warn('send failed', e); }
     }
   });
-  render(buildStateFor(G.players[0]));
+  render(buildStateFor(byId(0) || G.players[0]));
+  scheduleSnap();
   G.events = [];                    // every recipient has now been given these announcements
 }
 
@@ -897,16 +942,18 @@ function randomCode() {
   for (let i = 0; i < 5; i++) s += CODE_CHARS[randInt(CODE_CHARS.length)];
   return s;
 }
-function tryCreatePeer(attempt) {
-  roomCode = randomCode();
-  peer = new Peer(PEER_PREFIX + roomCode, PEER_OPTS);
+function tryCreatePeer(attempt, boot) {
+  if (boot) { roomCode = boot.code; hostGen = boot.gen; } else { roomCode = randomCode(); hostGen = 0; }
+  peer = new Peer(peerIdFor(roomCode, hostGen), PEER_OPTS);
   peer.on('open', () => {
-    hostInit();
+    if (boot) hostRestore(boot); else hostInit();
     peer.on('connection', onGuestConnection);
-    broadcast();                     // renders the lobby
+    broadcast();                     // renders the lobby (or the game we just took over)
+    if (boot && G.phase === 'playing') advance();
   });
   peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) {} }); // lost signalling server; keep existing guests
   peer.on('error', err => {
+    if (err.type === 'unavailable-id' && boot) { try { sessionStorage.setItem('gf_auto', JSON.stringify({ code: boot.code, gen: boot.gen, name: boot.name })); } catch (e) {} location.reload(); return; }   // someone else already took over: follow them
     if (err.type === 'unavailable-id' && attempt < 5) { peer.destroy(); tryCreatePeer(attempt + 1); return; }
     if (!G) { // failed before the room existed
       setStatus('Could not create room: ' + (err.message || err.type), true);
@@ -1008,7 +1055,7 @@ function kickPlayer(pid) {
   if (G.turn >= G.players.length) G.turn = 0;
   try { p.conn && p.conn.send({ type: 'kicked' }); const c = p.conn; setTimeout(() => { try { c.close(); } catch (e) {} }, 400); } catch (e) {}
   if (G.phase === 'playing') {
-    if (G.players.length < 2) { const q = G.players[0]; G.phase = 'over'; G.winners = [q.id]; emit({ t: 'over', names: [q.name], max: q.books.length, stalled: false }); }
+    if (G.players.length < 2) { const q = G.players[0]; G.phase = 'over'; G.endedAt = Date.now(); G.winners = [q.id]; emit({ t: 'over', names: [q.name], max: q.books.length, stalled: false }); }
     else advance();
   }
   broadcast();
@@ -1030,7 +1077,7 @@ function hostChat(p, text) {
   }
   G.players.forEach(q => chatTo(q, { name: p.name, text }));
 }
-function sendChat(text) { if (isHost) hostChat(G.players[0], text); else if (hostConn && hostConn.open) hostConn.send({ type: 'chat', text }); }
+function sendChat(text) { if (isHost) hostChat(byId(0) || G.players[0], text); else if (hostConn && hostConn.open) hostConn.send({ type: 'chat', text }); }
 function chatAdd(name, text, sys) {
   const d = document.createElement('div');
   if (sys) d.className = 'sys';
@@ -1123,19 +1170,98 @@ function getPid() {
   _pidMem = v;
   return v;
 }
-function saveSession() { setLS('gf_session', JSON.stringify({ code: roomCode, token: sessionTok, name: myName })); }
-function joinRoom(codeIn, tokIn, isRetry) {
+function saveSession() { setLS('gf_session', JSON.stringify({ code: roomCode, token: sessionTok, name: myName, gen: hostGen })); }
+/** Room address on the broker. The first host uses the plain code; each hand-over adds -h1, -h2 … so players know where to look next. */
+const peerIdFor = (code, gen) => PEER_PREFIX + code + (gen ? '-h' + gen : '');
+/** Everything needed to carry on this game somewhere else (no connections, no timers, no music). */
+function makeSnapshot() {
+  return {
+    v: VERSION, code: roomCode, gen: hostGen, hostPid: getPid(),
+    G: { phase: G.phase, deck: G.deck, turn: G.turn, seq: G.seq, nextId: G.nextId, winners: G.winners, allowMid: G.allowMid, handSize: G.handSize, pairs: G.pairs || {}, result: G.result || null, startedAt: G.startedAt || 0, createdAt: G.createdAt || 0, endedAt: G.endedAt || 0 },
+    players: G.players.map(p => ({ id: p.id, name: p.name, token: p.token, pid: p.id === 0 ? getPid() : (p.pid || ''), hand: p.hand, books: p.books, note: p.note, stash: p.stash, chat: p.chat, stats: p.stats, priv: p.priv, hadZero: p.hadZero, dealt: p.dealt || [] }))
+  };
+}
+/** The host keeps ONE connected player up to date with a snapshot, so that player can take over if the host disappears. */
+function scheduleSnap() {
+  if (!isHost || !G || snapTimer) return;
+  snapTimer = setTimeout(() => {
+    snapTimer = null;
+    if (!isHost || !G) return;
+    const cand = G.players.find(p => p.id !== 0 && p.connected && p.conn && p.conn.open);
+    if (snapTo !== null && (!cand || snapTo !== cand.id)) { const old = byId(snapTo); if (old && old.conn && old.conn.open) try { old.conn.send({ type: 'snap', clear: true }); } catch (e) {} snapTo = null; }
+    if (!cand) return;
+    snapTo = cand.id;
+    try { cand.conn.send({ type: 'snap', snap: JSON.parse(JSON.stringify(makeSnapshot())) }); } catch (e) {}
+  }, 800);
+}
+/** Rebuild the game on this browser. `boot.seat` is the seat that becomes the host (always id 0), so the two seats swap ids. */
+function hostRestore(boot) {
+  const s = boot.snap, k = boot.seat, swap = id => id === k ? 0 : id === 0 ? k : id;
+  const pairs = {}; Object.keys(s.G.pairs || {}).forEach(key => { pairs[key.split('>').map(x => swap(Number(x))).join('>')] = s.G.pairs[key]; });
+  let result = null;
+  if (s.G.result) { result = JSON.parse(JSON.stringify(s.G.result)); result.players.forEach(q => { q.id = swap(q.id); }); result.winners = result.winners.map(swap); result.pairs = result.pairs.map(q => [swap(q[0]), swap(q[1]), q[2], q[3]]); }
+  G = { phase: s.G.phase, players: [], deck: s.G.deck, turn: s.G.turn, events: [], seq: s.G.seq, nextId: s.G.nextId, winners: (s.G.winners || []).map(swap), allowMid: s.G.allowMid !== false, kicked: [], music: null, handSize: s.G.handSize || HAND_SIZE, pairs, result, startedAt: s.G.startedAt, createdAt: s.G.createdAt || Date.now(), endedAt: s.G.endedAt, busy: '' };
+  s.players.forEach(sp => {
+    const id = swap(sp.id), q = newPlayer(id, sp.name, null);
+    Object.assign(q, { token: sp.token, hand: sp.hand, books: sp.books, note: sp.note || '', stash: sp.stash || [], chat: sp.chat || [], stats: Object.assign(freshStats(), sp.stats), priv: sp.priv || { hon: 0, blf: 0 }, hadZero: !!sp.hadZero, dealt: sp.dealt || [], pid: id === 0 ? '' : (sp.id === 0 ? (s.hostPid || '') : (sp.pid || '')) });
+    q.connected = id === 0; q.grace = id !== 0 && G.phase === 'playing'; q.graceEnd = 0;
+    G.players.push(q);
+  });
+  myId = 0; isHost = true; hostIgnorePid = false; myName = byId(0).name;
+  toast('You are the host now.');
+}
+function fillHostPick(st) {
+  const opts = st.players.filter(q => q.id !== st.hostId && q.connected), sig = opts.map(q => q.id + q.name).join('|');
+  if (sig === fillHostPick.sig) return; fillHostPick.sig = sig;
+  const sel = $('hostPick'), keep = sel.value;
+  sel.innerHTML = opts.map(q => '<option value="' + q.id + '">' + esc(q.name) + '</option>').join('') || '<option value="">(nobody else is here)</option>';
+  if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
+}
+function handOver(p) {
+  if (!isHost || !G) return;
+  if (G.busy) return toast('Wait for the current move to finish, then try again.');
+  G.busy = 'handover'; broadcast();                      // freeze the game while it moves
+  const gen = hostGen + 1;
+  try { p.conn.send({ type: 'takeover', snap: JSON.parse(JSON.stringify(makeSnapshot())), seat: p.id, gen, code: roomCode }); } catch (e) { G.busy = ''; broadcast(); return toast('Could not reach that player.'); }
+  toast('Handing over to ' + p.name + '…');
+  setTimeout(() => {
+    G.players.forEach(q => { if (q.id !== 0 && q.id !== p.id && q.conn && q.conn.open) try { q.conn.send({ type: 'migrate', gen, code: roomCode }); } catch (e) {} });
+    setTimeout(() => { try { sessionStorage.setItem('gf_auto', JSON.stringify({ code: roomCode, gen, name: myName })); } catch (e) {} location.reload(); }, 900);
+  }, 1500);
+}
+/** Guest side: the host asked us to become the host. */
+function startTakeover(msg) {
+  if (isHost || !msg || !msg.snap) return;
+  try { sessionStorage.setItem('gf_takeover', JSON.stringify({ snap: msg.snap, seat: msg.seat, code: msg.code, gen: msg.gen, name: myName })); } catch (e) { return toast('This browser could not take over.'); }
+  toast('You are becoming the host…'); setTimeout(() => location.reload(), 300);
+}
+function followMigration(msg) {
+  if (isHost || !msg) return;
+  try { sessionStorage.setItem('gf_auto', JSON.stringify({ code: msg.code, gen: msg.gen, name: myName })); } catch (e) { return; }
+  toast('The host changed. Reconnecting…'); setTimeout(() => location.reload(), 300);
+}
+/** The host vanished for good and this browser holds the latest snapshot: take over. */
+function takeOver() {
+  if (takingOver) return; takingOver = true;
+  try { sessionStorage.setItem('gf_takeover', JSON.stringify({ snap: deputySnap, seat: myId, code: roomCode, gen: hostGen + 1, name: myName })); } catch (e) { return showOverlay('Disconnected', 'The host left and this browser could not take over.'); }
+  location.reload();
+}
+function joinRoom(codeIn, tokIn, isRetry, genIn) {
   myName = $('inName').value.trim() || myName || 'Guest';
   const code = String(codeIn || $('inRoom').value).trim().replace(new RegExp('^' + PEER_PREFIX, 'i'), '').toUpperCase();
   if (!code) { setStatus('Enter a Room ID first.', true); return; }
   isHost = false; joined = isRetry ? joined : false; sessionTok = tokIn || '';
   roomCode = code;
+  const tryGen = genIn !== undefined ? genIn : hostGen + ((isRetry || following) && retries >= 2 && retries % 2 === 0 ? 1 : 0);   // while reconnecting, also look for a newer host
   if (!isRetry) { setStatus('Connecting…'); $('btnCreate').disabled = $('btnJoin').disabled = true; }
 
+  let failed = false;
   const fail = (msg) => {
+    if (failed) return; failed = true;                // destroying the peer fires 'close' again: count each attempt once
     try { peer && peer.destroy(); } catch (e) {}
-    if (isRetry && joined && !kickedOut) {
-      if (++retries <= 8) { setTimeout(() => joinRoom(code, sessionTok, true), 2000); return; }
+    if ((joined || following) && !kickedOut) {
+      if (joined && deputySnap && hostGoneSeen && retries >= 2) { takeOver(); return; }   // the host is gone for good and we hold the latest game
+      if (++retries <= 30) { setTimeout(() => joinRoom(code, sessionTok, true), 2000); return; }
       return showOverlay('Disconnected', 'Could not reconnect to the host.');
     }
     setStatus(msg, true);
@@ -1146,16 +1272,19 @@ function joinRoom(codeIn, tokIn, isRetry) {
 
   peer = new Peer(undefined, PEER_OPTS);
   peer.on('open', () => {
-    hostConn = peer.connect(PEER_PREFIX + code, { reliable: true });
+    hostConn = peer.connect(peerIdFor(code, tryGen), { reliable: true });
     hostConn.on('open', () => hostConn.send({ type: 'join', name: myName, token: sessionTok, pid: getPid(), v: VERSION }));
     hostConn.on('data', msg => {
       if (!msg || typeof msg !== 'object') return;
       lastHostMsg = Date.now();
       if (msg.type === 'welcome') {
-        gotWelcome = true; sessionTok = msg.token; retries = 0; saveSession(); startPings();
+        gotWelcome = true; sessionTok = msg.token; retries = 0; hostGen = tryGen; following = false; hostGoneSeen = false; saveSession(); startPings();
         if (msg.music && !msg.music.custom) { mus.custom = false; mus.startedAt = msg.music.startedAt; syncMusic(); }
       }
       else if (msg.type === 'pong') onPong(msg);
+      else if (msg.type === 'snap') deputySnap = msg.clear ? null : msg.snap;
+      else if (msg.type === 'takeover') startTakeover(msg);
+      else if (msg.type === 'migrate') followMigration(msg);
       else if (msg.type === 'musicStart') onMusicStart(msg.startedAt);
       else if (msg.type === 'state') { joined = true; clearTimeout(timer); render(msg.state); }
       else if (msg.type === 'error') { toast(msg.msg); unlockAsk(); }
@@ -1168,6 +1297,10 @@ function joinRoom(codeIn, tokIn, isRetry) {
   });
   peer.on('error', err => {
     clearTimeout(timer);
+    if (err.type === 'peer-unavailable') {
+      if (joined && tryGen === hostGen) hostGoneSeen = true;                       // the broker says that host is gone
+      if (!joined && !following && tryGen < 3) { try { peer.destroy(); } catch (e) {} joinRoom(code, tokIn, false, tryGen + 1); return; }   // maybe the host was handed over: try the next address
+    }
     fail(err.type === 'peer-unavailable' ? 'Room not found. Check the Room ID.' : 'Connection error: ' + (err.message || err.type));
   });
 }
@@ -1763,7 +1896,7 @@ function playEvent(e, done) {
       return done();
     case 'book':                                 // a finished book replaces both lines: the pull / the ask no longer matter
       A.reward();
-      setAsk(''); setOutcome('📚 ' + e.name + ' completed a book of ' + bookName(e.rank) + '!', 'book');
+      setAsk(''); setOutcome('🃏 ' + e.name + ' completed a stack of ' + bookName(e.rank) + '!', 'book');
       if (V) V.book(e);
       return idle(done);
     case 'skip':   sysChat(e.name + ' is offline, so their turn was skipped.'); return done();
@@ -1778,7 +1911,7 @@ function playEvent(e, done) {
     case 'over':
       A.victory();
       setAsk('');
-      setOutcome('🏆 ' + (e.names.length > 1 ? 'Tie: ' + e.names.join(' & ') : e.names[0] + ' wins') + ' with ' + e.max + ' book' + (e.max === 1 ? '' : 's') + '!', 'book');
+      setOutcome('🏆 ' + (e.names.length > 1 ? 'Tie: ' + e.names.join(' & ') : e.names[0] + ' wins') + ' with ' + e.max + ' stack' + (e.max === 1 ? '' : 's') + (e.tb ? ' (more pulls broke the tie)' : '') + '!', 'book');
       return done();
     default:
       return done();
@@ -1827,20 +1960,20 @@ function renderOver(s) {
   const sig = s.players.map(p => p.id + ':' + p.books.length + ':' + (p.stats || none).hits).join('|');
   if (sig === overFor) return; overFor = sig;
   const rows = s.players.map(p => ({ p, b: p.books.length, st: p.stats || none }))
-    .sort((a, b) => b.b - a.b || b.st.hits - a.st.hits || a.p.name.localeCompare(b.p.name));
-  let rk = 0, pb = -1; rows.forEach((r, i) => { if (r.b !== pb) { rk = i + 1; pb = r.b; } r.rank = rk; });
-  const win = rows.filter(r => r.rank === 1), total = rows.reduce((t, r) => t + r.b, 0);
-  $('overTitle').textContent = win.length > 1 ? '🤝 Tie: ' + win.map(r => r.p.name).join(' & ') : '🏆 ' + win[0].p.name + ' wins!';
-  $('overDetail').textContent = 'Winning score: ' + win[0].b + ' book' + (win[0].b === 1 ? '' : 's') + (total < 13 ? ' · the game ended early, nobody could make a move' : '');
+    .sort((a, b) => cmpRank({ b: a.b, h: a.st.hits, a: a.st.asks, name: a.p.name, id: a.p.id }, { b: b.b, h: b.st.hits, a: b.st.asks, name: b.p.name, id: b.p.id }));
+  rows.forEach((r, i) => { r.rank = i + 1; });                     // always 1st, 2nd, 3rd … never shared
+  const win = [rows[0]], total = rows.reduce((t, r) => t + r.b, 0), tiedOnStacks = rows.length > 1 && rows[1].b === rows[0].b;
+  $('overTitle').textContent = '🏆 ' + win[0].p.name + ' wins!';
+  $('overDetail').textContent = 'Winning score: ' + win[0].b + ' stack' + (win[0].b === 1 ? '' : 's') + (tiedOnStacks ? ' · decided on pulls' : '') + (total < 13 ? ' · the game ended early, nobody could make a move' : '');
   const medal = r => r === 1 ? '🥇' : r === 2 ? '🥈' : r === 3 ? '🥉' : '';
   const top = rows.slice(0, 3), order = top.length === 3 ? [top[1], top[0], top[2]] : top.length === 2 ? [top[1], top[0]] : top;
   $('podium').innerHTML = order.map(r => '<div class="pod p' + Math.min(3, r.rank) + '">' + (r.rank === 1 ? '<div class="crown">👑</div>' : '') +
-    '<div class="pn">' + esc(r.p.name) + '</div><div class="pb">' + r.b + ' book' + (r.b === 1 ? '' : 's') + '</div><div class="bar">' + medal(r.rank) + '</div></div>').join('');
+    '<div class="pn">' + esc(r.p.name) + '</div><div class="pb">' + r.b + ' stack' + (r.b === 1 ? '' : 's') + '</div><div class="bar">' + medal(r.rank) + '</div></div>').join('');
   $('lbList').innerHTML = rows.map(r => '<div class="lbrow' + (r.p.id === s.you.id ? ' me' : '') + '"><div class="rk">' + r.rank + '</div><div class="nm">' + esc(r.p.name) + '</div>' +
-    '<div class="ch">' + (r.p.books.length ? r.p.books.map(b => '<i>' + esc(b) + '</i>').join('') : '<span class="muted">no books</span>') + '</div>' +
+    '<div class="ch">' + (r.p.books.length ? r.p.books.map(b => '<i>' + esc(b) + '</i>').join('') : '<span class="muted">no stacks</span>') + '</div>' +
     '<div class="stt">🎯 ' + r.st.hits + '/' + r.st.asks + ' pulls' + (r.st.best > 1 ? ' · best ×' + r.st.best : '') + (r.st.lucky ? ' · 🍀 ' + r.st.lucky : '') + '</div></div>').join('');
   const me = rows.find(r => r.p.id === s.you.id);
-  $('lbMe').textContent = me ? 'You finished ' + ordinal(me.rank) + ' with ' + me.b + ' book' + (me.b === 1 ? '' : 's') : '';
+  $('lbMe').textContent = me ? 'You finished ' + ordinal(me.rank) + ' with ' + me.b + ' stack' + (me.b === 1 ? '' : 's') : '';
   const cf = $('confetti'); cf.innerHTML = '';
   for (let i = 0; i < 44; i++) { const c = document.createElement('i'); c.className = 'conf'; c.style.left = Math.random() * 100 + '%'; c.style.background = ['#ffd54a', '#8fd3ff', '#ff8a8a', '#7be0a8', '#fff'][i % 5]; c.style.animationDuration = (2.6 + Math.random() * 2.4) + 's'; c.style.animationDelay = (Math.random() * 1.6) + 's'; cf.appendChild(c); }
 }
@@ -1878,8 +2011,12 @@ function render(st) {
   lastState = st;
   st.players.forEach(p => { graceAt[p.id] = p.graceLeft ? Date.now() + p.graceLeft : 0; });
   myId = st.you.id;
+  clockInfo = { ms: st.clock ? st.clock.ms : 0, run: !!(st.clock && st.clock.run), at: Date.now() };
+  reportResult(st);
+  if (isHost) fillHostPick(st);
   if (st.phase === 'lobby') renderLobby(st); else renderGame(st);
   everRendered = true;
+  tickElapsed();
   document.body.classList.toggle('ingame', st.phase !== 'lobby');
   turnEndAt = st.turnLeft ? Date.now() + st.turnLeft : 0;
   placeFab();
@@ -1914,7 +2051,7 @@ function renderGame(state) {
   if (state.phase === 'playing' && lastPhase !== 'playing') V.hold(gamesShown++ ? 900 : 2000);   // let the table render before the first card moves
   lastPhase = state.phase;
   asking = false;
-  $('roomTag').textContent = state.roomCode;
+  $('roomTag').innerHTML = esc(state.roomCode) + '<small id="roomTime"></small>';
   $('hostOnly').classList.toggle('hidden', !isHost);
   $('allowMid').checked = state.allowMid !== false;
   V.syncSeats(state);
@@ -2024,8 +2161,139 @@ $('shadowSel').onchange = e => { setLS('gf_shadow', e.target.value); if (V) V.se
 const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 $('vibOn').checked = vibOn;
 $('vibOn').onchange = e => { vibOn = e.target.checked; setLS('gf_vib', vibOn ? '1' : '0'); };
-$('vibInfo').textContent = vibSupported() ? 'This browser can vibrate. If the test does nothing, check the phone’s vibration or touch-feedback setting.' : (isIOS ? 'iPhones and iPads don’t let web pages vibrate, so only the chime plays there.' : 'This browser doesn’t support vibration.');
-$('vibTest').onclick = () => { const ok = buzz([200, 80, 200], true); toast(ok ? 'Vibrating…' : vibSupported() ? 'The browser refused to vibrate. Tap the page first, then try again.' : 'This browser can’t vibrate.'); };
+$('vibInfo').textContent = vibSupported() ? 'This browser can vibrate. If nothing happens, check the phone’s vibration or touch-feedback setting.' : (isIOS ? 'iPhones and iPads don’t let web pages vibrate, so only the chime plays there.' : 'This browser doesn’t support vibration.');
+/* ---------- leaderboard: results go to the laptop server, the board is read back from it ---------- */
+let reportedGid = '', flushing = false;
+function lbFetch(path, opts) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 8000);
+  return fetch(LB_URL.replace(/\/$/, '') + path, Object.assign({ signal: c.signal }, opts)).finally(() => clearTimeout(t));
+}
+/** Called with every state. When a game has ended, queue this player's report (kept in the browser until the server accepts it). */
+function reportResult(st) {
+  if (!LB_URL || st.phase !== 'over' || !st.result || st.result.gid === reportedGid) return;
+  reportedGid = st.result.gid;
+  const rep = { v: 1, pid: getPid(), seat: st.you.id, result: st.result, own: st.you.priv || null, seatPids: st.you.seatPids || null };
+  let q = []; try { q = JSON.parse(getLS('gf_pending', '[]')); } catch (e) {}
+  q.push({ t: Date.now(), rep }); setLS('gf_pending', JSON.stringify(q.slice(-10)));
+  flushReports();
+}
+async function flushReports() {
+  if (!LB_URL || flushing) return; flushing = true;
+  try {
+    let q = []; try { q = JSON.parse(getLS('gf_pending', '[]')); } catch (e) {}
+    const keep = [];
+    for (const it of q) {
+      if (Date.now() - it.t > 864e5) continue;                       // the server refuses games older than a day anyway
+      try {
+        const r = await lbFetch('/api/report', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(it.rep) });
+        if (r.status >= 500 || r.status === 429) keep.push(it);      // laptop busy or asleep: try again later
+        else if (r.ok) { const j = await r.json().catch(() => ({})); if (j.status === 'counted') toast('🏆 Game added to the leaderboard'); }
+      } catch (e) { keep.push(it); }                                 // offline: try again later
+    }
+    setLS('gf_pending', JSON.stringify(keep));
+  } finally { flushing = false; }
+}
+setInterval(flushReports, 60000); setTimeout(flushReports, 4000);
+
+const lbModal = document.createElement('div');
+lbModal.id = 'lbModal'; lbModal.className = 'hidden';
+lbModal.innerHTML = '<div class="box"><div class="lbhead"><h2 id="lbTitle"></h2><button id="lbClose" class="secondary">✕</button></div><div id="lbTabs"></div><div id="lbBody"></div></div>';
+document.body.appendChild(lbModal);
+$('lbClose').onclick = () => lbModal.classList.add('hidden');
+lbModal.addEventListener('click', e => { if (e.target === lbModal) lbModal.classList.add('hidden'); });
+const LB_TABS = [
+  ['wins', '🏆 Wins', p => p.wins, p => p.wins + (p.wins === 1 ? ' win' : ' wins') + ' · ' + p.games + ' games'],
+  ['books', '🃏 Stacks', p => p.books, p => p.books + (p.books === 1 ? ' stack' : ' stacks')],
+  ['acc', '🎯 Accuracy', p => p.accAsks >= 20 ? p.accHits / p.accAsks : -1, p => Math.round(100 * p.accHits / p.accAsks) + '% · ' + p.accHits + '/' + p.accAsks + ' honest asks', p => p.accAsks >= 20],
+  ['streak', '🔥 Streak', p => p.bstreak, p => p.bstreak + ' pulls in a row'],
+  ['robbed', '🫳 Robbed', p => p.pulledFrom, p => p.pulledFrom + ' times · ' + p.cardsLost + ' cards'],
+  ['rivals', '⚔️ Rivals']
+];
+let lbData = null, lbTab = 'wins';
+function drawLb() {
+  $('lbTabs').innerHTML = LB_TABS.map(t => '<button class="secondary' + (t[0] === lbTab ? ' on' : '') + '" data-tab="' + t[0] + '">' + t[1] + '</button>').join('');
+  $('lbTabs').querySelectorAll('button').forEach(b => b.onclick = () => { lbTab = b.dataset.tab; drawLb(); });
+  const body = $('lbBody');
+  if (!lbData) { body.innerHTML = '<p class="muted">Loading…</p>'; return; }
+  if (lbTab === 'rivals') {
+    body.innerHTML = lbData.rivals.length ? lbData.rivals.map((r, i) => '<div class="lbrow"><b>' + (i + 1) + '</b><span class="n">' + esc(r.a) + ' ⚔️ ' + esc(r.b) + '</span><span class="v">' + r.total + ' pulls<br>' + esc(r.a) + ' → ' + r.ab + ' · ' + esc(r.b) + ' → ' + r.ba + '</span></div>').join('') : '<p class="muted">No rivalries yet. Pairs need at least 3 pulls between them.</p>';
+    return;
+  }
+  const t = LB_TABS.find(x => x[0] === lbTab);
+  const rows = lbData.players.filter(p => !t[4] || t[4](p)).map(p => ({ p, v: t[2](p) })).filter(x => x.v > 0).sort((a, b) => b.v - a.v).slice(0, 25);
+  body.innerHTML = rows.length ? rows.map((x, i) => '<div class="lbrow"><b>' + (i + 1) + '</b><span class="n">' + esc(x.p.name) + '</span><span class="v">' + esc(t[3](x.p)) + '</span></div>').join('') : '<p class="muted">Nothing here yet' + (lbTab === 'acc' ? ' (needs 20 honest asks)' : '') + '.</p>';
+}
+function openLb(title) { $('lbTitle').textContent = title; lbModal.classList.remove('hidden'); }
+async function openLeaderboard() {
+  if (!LB_URL) return;
+  openLb('🏆 Leaderboard'); lbData = null; drawLb();
+  try {
+    const r = await lbFetch('/api/lb'); if (!r.ok) throw 0;
+    lbData = await r.json(); drawLb();
+  } catch (e) { $('lbBody').innerHTML = '<p class="muted">The leaderboard is offline right now (the laptop may be asleep). Your games are saved and will be sent when it is back.</p>'; }
+}
+$('btnLb').classList.toggle('hidden', !LB_URL);
+$('btnLb').onclick = openLeaderboard;
+
+/* Secret menu: tap the version label 7 times, then enter the admin key (printed by the server) to merge two accounts. */
+let verTaps = 0, verTapT = 0;
+document.querySelectorAll('.ver').forEach(el => el.addEventListener('click', () => {
+  const n = Date.now(); verTaps = n - verTapT < 2500 ? verTaps + 1 : 1; verTapT = n;
+  if (verTaps >= 7) { verTaps = 0; adminMenu(); }
+}));
+async function adminMenu() {
+  if (!LB_URL) return toast('No leaderboard address is set.');
+  const key = window.prompt('Admin key:'); if (!key) return;
+  try {
+    const r = await lbFetch('/api/admin/accounts', { headers: { 'x-admin-key': key } });
+    if (r.status === 403) return toast('Wrong admin key.');
+    if (!r.ok) throw 0;
+    const accs = (await r.json()).accounts.sort((a, b) => a.name.localeCompare(b.name));
+    const opts = accs.map(a => '<option value="' + a.tag + '">' + esc(a.name) + ' · ' + a.games + ' games' + (a.names.length > 1 ? ' · also ' + esc(a.names.filter(n => n !== a.name).join(', ')) : '') + '</option>').join('');
+    openLb('🔧 Merge accounts'); $('lbTabs').innerHTML = '';
+    $('lbBody').innerHTML = '<p class="muted">Two names that are really one person (two devices, two spellings). All stats go into the first account, and future games from either browser count for it. A backup of the data is saved first.</p>' +
+      '<label class="small">Keep this account</label><select id="mgKeep">' + opts + '</select><label class="small">Merge this one into it</label><select id="mgFrom">' + opts + '</select><button id="mgGo" class="admin-btn">Merge</button>';
+    $('mgFrom').selectedIndex = Math.min(1, accs.length - 1);
+    $('mgGo').onclick = async () => {
+      const keep = $('mgKeep').value, from = $('mgFrom').value;
+      if (keep === from) return toast('Pick two different accounts.');
+      if (!confirm('Merge "' + $('mgFrom').selectedOptions[0].text.split(' · ')[0] + '" into "' + $('mgKeep').selectedOptions[0].text.split(' · ')[0] + '"? This cannot be undone from the game.')) return;
+      try {
+        const m = await lbFetch('/api/admin/merge', { method: 'POST', headers: { 'Content-Type': 'text/plain', 'x-admin-key': key }, body: JSON.stringify({ keep, from }) });
+        toast(m.ok ? 'Merged!' : 'Merge failed.'); if (m.ok) lbModal.classList.add('hidden');
+      } catch (e) { toast('Could not reach the server.'); }
+    };
+  } catch (e) { toast('Could not reach the leaderboard server.'); }
+}
+/* ---------- stacks display, elapsed time, change log, host hand-over button ---------- */
+let stackRanks = getLS('gf_stackranks', '0') === '1';
+$('stackRanksChk').checked = stackRanks;
+$('stackRanksChk').onchange = e => { stackRanks = e.target.checked; setLS('gf_stackranks', stackRanks ? '1' : '0'); };
+function fmtElapsed(ms) { const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(r).padStart(2, '0'); }
+function tickElapsed() {
+  const ms = clockInfo.ms + (clockInfo.run ? Date.now() - clockInfo.at : 0), t = fmtElapsed(ms);
+  const lt = $('lobbyTime'); if (lt) lt.textContent = lastState && lastState.phase === 'lobby' ? 'Room open ' + t : '';
+  const rt = $('roomTime'); if (rt) rt.textContent = '⏱ ' + t;
+}
+setInterval(tickElapsed, 1000);
+$('btnHandOver').onclick = () => {
+  const id = Number($('hostPick').value), p = isHost && G ? byId(id) : null;
+  if (!p || !p.conn || !p.conn.open) return toast('Pick a connected player first.');
+  if (confirm('Make ' + p.name + ' the host? Everyone reconnects to them automatically, which takes a few seconds.')) handOver(p);
+};
+/** One entry per update, newest first. */
+const CHANGELOG = [
+  { v: '4.5', date: '2 Dec 2026', items: [
+    'You can hand hosting over to another player (Settings). If the host leaves by accident, another player takes over automatically.',
+    'The elapsed time now shows under the room code.',
+    '“Books” are now “stacks” everywhere, and there is a setting to show each player’s stacks as ranks instead of a count.',
+    'Final positions are always 1st, 2nd, 3rd… with no ties: more stacks wins, then more pulls, then pull ratio.',
+    'The wave text on a successful pull is back to the slimmer font, the same on every device.',
+    'Removed the vibration test button.',
+    'Added this change log.'
+  ] }
+];
+$('changelogBody').innerHTML = CHANGELOG.map(c => '<h4>Version ' + esc(c.v) + ' · ' + esc(c.date) + '</h4><ul>' + c.items.map(i => '<li>' + esc(i) + '</li>').join('') + '</ul>').join('');
 /* ---------- PWA: service worker + install button ---------- */
 (function pwa() {
   const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -2127,7 +2395,7 @@ $('btnInvite').onclick = () => {
   if (ses && ses.code && ses.token) {
     $('rejoinBox').classList.remove('hidden');
     $('btnRejoin').textContent = 'Rejoin room ' + ses.code + ' as ' + ses.name + '?';
-    $('btnRejoin').onclick = () => { $('inName').value = ses.name; myName = ses.name; joinRoom(ses.code, ses.token); };
+    $('btnRejoin').onclick = () => { $('inName').value = ses.name; myName = ses.name; joinRoom(ses.code, ses.token, false, ses.gen); };
   }
   if (ses && ses.name) $('inName').value = ses.name;
 })();
@@ -2378,7 +2646,7 @@ function tick(dt){if(!you)return;const a=1-Math.exp(-dt*12);if(needFrame){needFr
   v.copy(h.lp).project(cam);h.l.style.left=(v.x*.5+.5)*innerWidth+'px';h.l.style.top=(-v.y*.5+.5)*innerHeight+'px';
   (me?v.set(h.lp.x+Math.cos(h.rot)*1.9,.6,h.lp.z-Math.sin(h.rot)*1.9):v.set(h.g.position.x-Math.sin(h.rot)*1,.3,h.g.position.z-Math.cos(h.rot)*1)).project(cam);h.bk.style.left=(v.x*.5+.5)*innerWidth+'px';h.bk.style.top=(-v.y*.5+.5)*innerHeight+'px';
   const txt=(m.host?'👑 ':'')+(me?'You':m.name)+(m.connected?'':' · offline')+(m.out?' · out':'');if(txt!==h.txt){h.txt=txt;h.t.textContent=txt}
-  const bt='📚 '+m.books.length;if(bt!==h.btxt){h.btxt=bt;h.bk.textContent=bt}
+  const bt='🃏 '+(stackRanks?(m.books.length?m.books.join(' '):'–'):m.books.length);if(bt!==h.btxt){h.btxt=bt;h.bk.textContent=bt}
   h.bk.classList.toggle('zero',!m.books.length);
   h.l.classList.toggle('turn',cur.phase==='playing'&&cur.turnId===h.pid);h.l.classList.toggle('pick',tgtPid===h.pid);h.l.classList.toggle('off',!m.connected);h.l.classList.toggle('out',!!m.out);h.l.classList.toggle('clk',!me&&m.cardCount>0)}
  if(idleCbs.length&&idle()){const l=idleCbs;idleCbs=[];l.forEach(f=>{try{f()}catch(x){console.error(x)}})}}
@@ -2481,6 +2749,28 @@ return{hold,ready,whenHalf:f=>{halfCbs.push(f)},whenReady:f=>{readyCbs.push(f)},
  shake:name=>{const h=byPid[byName[name]];if(h){h.l.classList.remove('nope');void h.l.offsetWidth;h.l.classList.add('nope')}}}
 }
 
+
+/* ---------- start-up: carry on as the new host, or follow the new host ---------- */
+(function bootFromStorage() {
+  let to = null, auto = null;
+  try { to = sessionStorage.getItem('gf_takeover'); auto = sessionStorage.getItem('gf_auto'); sessionStorage.removeItem('gf_takeover'); sessionStorage.removeItem('gf_auto'); } catch (e) {}
+  if (to) {
+    try {
+      const b = JSON.parse(to);
+      myName = b.name || myName; $('inName').value = myName; isHost = true; hostGen = b.gen;
+      setStatus('Taking over as host…'); $('btnCreate').disabled = $('btnJoin').disabled = true;
+      tryCreatePeer(0, b); return;
+    } catch (e) { console.warn('takeover failed', e); }
+  }
+  if (auto) {
+    try {
+      const b = JSON.parse(auto); let ses = {}; try { ses = JSON.parse(getLS('gf_session', '{}')) || {}; } catch (e) {}
+      myName = b.name || ses.name || myName; $('inName').value = myName; hostGen = b.gen; following = true;
+      setStatus('Reconnecting to the new host…'); $('btnCreate').disabled = $('btnJoin').disabled = true;
+      joinRoom(b.code, ses.code === b.code ? ses.token : '', false, b.gen);
+    } catch (e) { console.warn('follow failed', e); }
+  }
+})();
 </script>
 </body>
 </html>
