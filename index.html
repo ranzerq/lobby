@@ -317,6 +317,10 @@
   #btnAsk { grid-column: 1 / -1; }
   #cntRow { display: flex; gap: 6px; } .cb { min-width: 46px; background: var(--btn2); border: 2px solid transparent; }
   html, body { overscroll-behavior: none; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .chip { border-radius: 999px; padding: 8px 14px; min-height: 0; font-size: .9rem; font-weight: 700; background: rgba(255,255,255,.08); border: 1px solid var(--panel-border); color: inherit; }
+  .chip.on { background: var(--accent); border-color: var(--gold); }
+  .lbbtns { display: flex; gap: 6px; } #lbSrv { border-top: 1px solid var(--panel-border); padding-top: 8px; display: flex; flex-direction: column; gap: 4px; } #lbSrv .row { margin-top: 4px; }
   #roomTag small { display: block; font-size: .62em; font-weight: 600; letter-spacing: .06em; opacity: .8; line-height: 1.1; }
   .changelog { margin-top: 14px; text-align: left; } .changelog summary { cursor: pointer; color: var(--muted); font-size: .85rem; }
   .changelog h4 { margin: 10px 0 2px; font-size: .85rem; } .changelog ul { margin: 2px 0 6px 18px; padding: 0; font-size: .82rem; color: var(--muted); }
@@ -545,19 +549,18 @@
     <div class="row"><input id="bgColor" type="color" value="#0f4d33"><button id="bgReset" class="secondary">Reset</button></div>
     <label class="small" for="vol">Music volume</label><input id="vol" type="range" min="0" max="100" value="25">
     <label class="small" for="sfxVol">Sound effects volume</label><input id="sfxVol" type="range" min="0" max="100" value="70">
-    <label class="small" for="shadowSel">Shadows (pick Simple or Off if the felt flickers)</label><select id="shadowSel"><option value="auto">Auto</option><option value="soft">Soft (best looking)</option><option value="simple">Simple (compatible)</option><option value="off">Off (fastest)</option></select>
-    <button id="btnLb" class="secondary hidden" style="width:100%">🏆 Leaderboard</button>
-    <label class="chk"><input id="stackRanksChk" type="checkbox"> Show each player’s stacks as ranks (A K Q J 10…) instead of a count</label>
-    <label class="chk"><input id="vibOn" type="checkbox" checked> Vibrate when it’s my turn</label>
-    <div id="vibInfo" class="small muted"></div>
+    <button id="btnLb" class="secondary" style="width:100%">🏆 Leaderboard</button>
+    <div class="chips"><button class="chip" id="chShadow"></button><button class="chip" id="chStacks"></button><button class="chip hidden" id="chOpp"></button></div>
+    <input id="stackRanksChk" type="checkbox" class="hidden">
     <button id="btnInstall" class="secondary hidden" style="width:100%">📲 Install as an app</button>
     <div id="iosHint" class="small muted hidden">To install on an iPhone or iPad: tap Share, then “Add to Home Screen”.</div>
     <div id="hostOnly" class="hidden">
       <label class="small" for="mp3">Host: play an MP3 for everyone (max 6 MB)</label><input id="mp3" type="file" accept="audio/*">
-      <label class="chk"><input id="allowMid" type="checkbox" checked> Allow joining mid-game</label>
+      <input id="allowMid" type="checkbox" checked class="hidden">
       <label class="small" for="hostPick">Host: hand hosting over to</label>
       <div class="row"><select id="hostPick"></select><button id="btnHandOver" class="secondary">👑 Hand over</button></div>
-      <label class="chk"><input id="noPid" type="checkbox"> Testing: ignore player IDs (lets several tabs of one browser join as different players; switches itself off for the next room)</label>
+      <input id="noPid" type="checkbox" class="hidden">
+      <div class="chips"><button class="chip" id="chMid"></button><button class="chip" id="chPid"></button></div>
     </div>
     <div class="ver">Version <span class="vtxt"></span></div>
   </div>
@@ -574,9 +577,9 @@
 /* ==================================================================
    1. CONSTANTS & SMALL HELPERS
    ================================================================== */
-const VERSION = '4.5';
+const VERSION = '4.6';                                // bump on every release: old cached pages get a clear 'refresh' message
 /** Address of your leaderboard server (what `tailscale funnel` printed), e.g. 'https://yourlaptop.tailxxxx.ts.net'. Leave '' to switch the leaderboard off. */
-const LB_URL = 'qasim-pc.tail2ba48e.ts.net';                                // bump on every release: old cached pages get a clear 'refresh' message
+const LB_URL = '';
 const PEER_OPTS = {};                              // TURN slot (off): { config: { iceServers: [ {urls:'stun:stun.l.google.com:19302'}, /* {urls:'turn:...',username:'',credential:''} */ ] } }
 const PEER_PREFIX = 'exactgofish-';                 // makes our room IDs unlikely to collide on the public broker
 const CODE_CHARS  = 'ABCDEFGHJKMNPQRSTUVWXYZ';           // letters only, no confusing I/L/O (23^5 codes)
@@ -1176,9 +1179,9 @@ const peerIdFor = (code, gen) => PEER_PREFIX + code + (gen ? '-h' + gen : '');
 /** Everything needed to carry on this game somewhere else (no connections, no timers, no music). */
 function makeSnapshot() {
   return {
-    v: VERSION, code: roomCode, gen: hostGen, hostPid: getPid(),
+    v: VERSION, code: roomCode, gen: hostGen, hostPid: hostIgnorePid ? '' : getPid(), ignorePid: hostIgnorePid,
     G: { phase: G.phase, deck: G.deck, turn: G.turn, seq: G.seq, nextId: G.nextId, winners: G.winners, allowMid: G.allowMid, handSize: G.handSize, pairs: G.pairs || {}, result: G.result || null, startedAt: G.startedAt || 0, createdAt: G.createdAt || 0, endedAt: G.endedAt || 0 },
-    players: G.players.map(p => ({ id: p.id, name: p.name, token: p.token, pid: p.id === 0 ? getPid() : (p.pid || ''), hand: p.hand, books: p.books, note: p.note, stash: p.stash, chat: p.chat, stats: p.stats, priv: p.priv, hadZero: p.hadZero, dealt: p.dealt || [] }))
+    players: G.players.map(p => ({ id: p.id, name: p.name, token: p.token, pid: hostIgnorePid ? '' : (p.id === 0 ? getPid() : (p.pid || '')), hand: p.hand, books: p.books, note: p.note, stash: p.stash, chat: p.chat, stats: p.stats, priv: p.priv, hadZero: p.hadZero, dealt: p.dealt || [] }))
   };
 }
 /** The host keeps ONE connected player up to date with a snapshot, so that player can take over if the host disappears. */
@@ -1203,11 +1206,12 @@ function hostRestore(boot) {
   G = { phase: s.G.phase, players: [], deck: s.G.deck, turn: s.G.turn, events: [], seq: s.G.seq, nextId: s.G.nextId, winners: (s.G.winners || []).map(swap), allowMid: s.G.allowMid !== false, kicked: [], music: null, handSize: s.G.handSize || HAND_SIZE, pairs, result, startedAt: s.G.startedAt, createdAt: s.G.createdAt || Date.now(), endedAt: s.G.endedAt, busy: '' };
   s.players.forEach(sp => {
     const id = swap(sp.id), q = newPlayer(id, sp.name, null);
-    Object.assign(q, { token: sp.token, hand: sp.hand, books: sp.books, note: sp.note || '', stash: sp.stash || [], chat: sp.chat || [], stats: Object.assign(freshStats(), sp.stats), priv: sp.priv || { hon: 0, blf: 0 }, hadZero: !!sp.hadZero, dealt: sp.dealt || [], pid: id === 0 ? '' : (sp.id === 0 ? (s.hostPid || '') : (sp.pid || '')) });
+    Object.assign(q, { token: sp.token, hand: sp.hand, books: sp.books, note: sp.note || '', stash: sp.stash || [], chat: sp.chat || [], stats: Object.assign(freshStats(), sp.stats), priv: sp.priv || { hon: 0, blf: 0 }, hadZero: !!sp.hadZero, dealt: sp.dealt || [], pid: (s.ignorePid || id === 0) ? '' : (sp.id === 0 ? (s.hostPid || '') : (sp.pid || '')) });
     q.connected = id === 0; q.grace = id !== 0 && G.phase === 'playing'; q.graceEnd = 0;
     G.players.push(q);
   });
-  myId = 0; isHost = true; hostIgnorePid = false; myName = byId(0).name;
+  myId = 0; isHost = true; hostIgnorePid = !!s.ignorePid; myName = byId(0).name;
+  const nk = $('noPid'); if (nk) nk.checked = hostIgnorePid;
   toast('You are the host now.');
 }
 function fillHostPick(st) {
@@ -1224,10 +1228,11 @@ function handOver(p) {
   const gen = hostGen + 1;
   try { p.conn.send({ type: 'takeover', snap: JSON.parse(JSON.stringify(makeSnapshot())), seat: p.id, gen, code: roomCode }); } catch (e) { G.busy = ''; broadcast(); return toast('Could not reach that player.'); }
   toast('Handing over to ' + p.name + '…');
+  const myTok = byId(0).token;
   setTimeout(() => {
     G.players.forEach(q => { if (q.id !== 0 && q.id !== p.id && q.conn && q.conn.open) try { q.conn.send({ type: 'migrate', gen, code: roomCode }); } catch (e) {} });
-    setTimeout(() => { try { sessionStorage.setItem('gf_auto', JSON.stringify({ code: roomCode, gen, name: myName })); } catch (e) {} location.reload(); }, 900);
-  }, 1500);
+    setTimeout(() => { try { sessionStorage.setItem('gf_auto', JSON.stringify({ code: roomCode, gen, name: myName, token: myTok })); } catch (e) {} location.reload(); }, 900);
+  }, 300);
 }
 /** Guest side: the host asked us to become the host. */
 function startTakeover(msg) {
@@ -1237,7 +1242,7 @@ function startTakeover(msg) {
 }
 function followMigration(msg) {
   if (isHost || !msg) return;
-  try { sessionStorage.setItem('gf_auto', JSON.stringify({ code: msg.code, gen: msg.gen, name: myName })); } catch (e) { return; }
+  try { sessionStorage.setItem('gf_auto', JSON.stringify({ code: msg.code, gen: msg.gen, name: myName, token: sessionTok })); } catch (e) { return; }
   toast('The host changed. Reconnecting…'); setTimeout(() => location.reload(), 300);
 }
 /** The host vanished for good and this browser holds the latest snapshot: take over. */
@@ -1261,7 +1266,7 @@ function joinRoom(codeIn, tokIn, isRetry, genIn) {
     try { peer && peer.destroy(); } catch (e) {}
     if ((joined || following) && !kickedOut) {
       if (joined && deputySnap && hostGoneSeen && retries >= 2) { takeOver(); return; }   // the host is gone for good and we hold the latest game
-      if (++retries <= 30) { setTimeout(() => joinRoom(code, sessionTok, true), 2000); return; }
+      if (++retries <= 30) { setTimeout(() => joinRoom(code, sessionTok, true), following ? 1000 : 2000); return; }
       return showOverlay('Disconnected', 'Could not reconnect to the host.');
     }
     setStatus(msg, true);
@@ -1920,10 +1925,6 @@ function playEvent(e, done) {
 
 /* ---------- whose turn it is (bottom-left) + the final leaderboard ---------- */
 let overFor = '';
-let vibOn = getLS('gf_vib', '1') !== '0';
-const vibSupported = () => typeof navigator.vibrate === 'function';
-/** Android Chrome/Firefox/Samsung only: iPhone and iPad browsers have no vibration API at all. Returns true if the browser accepted it. */
-function buzz(p, force) { try { return (vibOn || force) && vibSupported() && navigator.vibrate(p) === true; } catch (e) { return false; } }
 function applyStatus() {
   const s = lastState;
   if (!s || s.phase === 'lobby') return;
@@ -1943,8 +1944,8 @@ function applyStatus() {
       retrigger(el, 'pop');
       clearTimeout(remT);
       if (cls === 'st-mine') {                          // your turn: chime now, and a gentle reminder if you dawdle
-        A.turn(); buzz([160, 70, 160]);
-        remT = setTimeout(() => { const q = lastState; if (q && q.phase === 'playing' && q.turnId === q.you.id && !q.busy && !asking) { A.turn(); buzz(120); } }, 45000);
+        A.turn();
+        remT = setTimeout(() => { const q = lastState; if (q && q.phase === 'playing' && q.turnId === q.you.id && !q.busy && !asking) { A.turn(); } }, 45000);
       }
     }
   }
@@ -2011,12 +2012,13 @@ function render(st) {
   lastState = st;
   st.players.forEach(p => { graceAt[p.id] = p.graceLeft ? Date.now() + p.graceLeft : 0; });
   myId = st.you.id;
+  const bc = $('bootCover'); if (bc) bc.remove();
   clockInfo = { ms: st.clock ? st.clock.ms : 0, run: !!(st.clock && st.clock.run), at: Date.now() };
   reportResult(st);
   if (isHost) fillHostPick(st);
   if (st.phase === 'lobby') renderLobby(st); else renderGame(st);
   everRendered = true;
-  tickElapsed();
+  tickElapsed(); refreshChips();
   document.body.classList.toggle('ingame', st.phase !== 'lobby');
   turnEndAt = st.turnLeft ? Date.now() + st.turnLeft : 0;
   placeFab();
@@ -2043,7 +2045,7 @@ function renderLobby(state) {
     : 'Waiting for the host to start the game…';
 }
 
-function mkV() { return make3D({ onCard: pickRank, onSeat: pickSeat, onKick: askKick, onClear: clearPicks, isHost: () => isHost, getShadow: () => getLS('gf_shadow', 'auto') }); }
+function mkV() { return make3D({ onCard: pickRank, onSeat: pickSeat, onKick: askKick, onClear: clearPicks, isHost: () => isHost, getShadow: () => getLS('gf_shadow', 'on') }); }
 let lastPhase = 'lobby', gamesShown = 0;
 function renderGame(state) {
   show('screen-game');
@@ -2155,30 +2157,27 @@ document.addEventListener('pointerover', e => {
 });
 document.addEventListener('pointerdown', e => { const b = e.target.closest && e.target.closest('button'); if (b && !b.disabled) A.click(); }, true);
 $('roomTag').onclick = () => { const code = lastState ? lastState.roomCode : ''; if (navigator.clipboard) navigator.clipboard.writeText(code).then(() => toast('Room code copied!'), () => toast('Room code: ' + code)); else toast('Room code: ' + code); };
-$('shadowSel').value = getLS('gf_shadow', 'auto');
-$('shadowSel').onchange = e => { setLS('gf_shadow', e.target.value); if (V) V.setShadows(e.target.value); };
-/* ---------- vibration settings ---------- */
 const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-$('vibOn').checked = vibOn;
-$('vibOn').onchange = e => { vibOn = e.target.checked; setLS('gf_vib', vibOn ? '1' : '0'); };
-$('vibInfo').textContent = vibSupported() ? 'This browser can vibrate. If nothing happens, check the phone’s vibration or touch-feedback setting.' : (isIOS ? 'iPhones and iPads don’t let web pages vibrate, so only the chime plays there.' : 'This browser doesn’t support vibration.');
 /* ---------- leaderboard: results go to the laptop server, the board is read back from it ---------- */
+const cleanLb = u => { u = String(u || '').trim(); if (!u) return ''; if (!/^https?:\/\//i.test(u)) u = 'https://' + u; return u.replace(/\/api(\/.*)?$/i, '').replace(/\/+$/, ''); };   // forgiving: pasting …/api/ping works too
+const lbUrl = () => cleanLb(getLS('gf_lb', '') || LB_URL);
+let lbLast = null;                                    // what happened to the most recent game report (shown in the leaderboard window)
 let reportedGid = '', flushing = false;
 function lbFetch(path, opts) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), 8000);
-  return fetch(LB_URL.replace(/\/$/, '') + path, Object.assign({ signal: c.signal }, opts)).finally(() => clearTimeout(t));
+  return fetch(lbUrl() + path, Object.assign({ signal: c.signal }, opts)).finally(() => clearTimeout(t));
 }
 /** Called with every state. When a game has ended, queue this player's report (kept in the browser until the server accepts it). */
 function reportResult(st) {
-  if (!LB_URL || st.phase !== 'over' || !st.result || st.result.gid === reportedGid) return;
+  if (!lbUrl() || st.phase !== 'over' || !st.result || st.result.gid === reportedGid) return;
   reportedGid = st.result.gid;
-  const rep = { v: 1, pid: getPid(), seat: st.you.id, result: st.result, own: st.you.priv || null, seatPids: st.you.seatPids || null };
+  const rep = { v: 1, cv: VERSION, pid: getPid(), seat: st.you.id, result: st.result, own: st.you.priv || null, seatPids: st.you.seatPids || null };
   let q = []; try { q = JSON.parse(getLS('gf_pending', '[]')); } catch (e) {}
   q.push({ t: Date.now(), rep }); setLS('gf_pending', JSON.stringify(q.slice(-10)));
   flushReports();
 }
 async function flushReports() {
-  if (!LB_URL || flushing) return; flushing = true;
+  if (!lbUrl() || flushing) return; flushing = true;
   try {
     let q = []; try { q = JSON.parse(getLS('gf_pending', '[]')); } catch (e) {}
     const keep = [];
@@ -2186,9 +2185,11 @@ async function flushReports() {
       if (Date.now() - it.t > 864e5) continue;                       // the server refuses games older than a day anyway
       try {
         const r = await lbFetch('/api/report', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(it.rep) });
+        const j = await r.json().catch(() => ({}));
+        lbLast = { t: Date.now(), text: r.ok ? (j.status === 'counted' ? 'counted ✓' : j.status === 'pending' ? 'received, waiting for the other players’ reports' : (j.status || 'ok')) : 'refused (' + r.status + '): ' + (j.err || 'unknown') };
         if (r.status >= 500 || r.status === 429) keep.push(it);      // laptop busy or asleep: try again later
-        else if (r.ok) { const j = await r.json().catch(() => ({})); if (j.status === 'counted') toast('🏆 Game added to the leaderboard'); }
-      } catch (e) { keep.push(it); }                                 // offline: try again later
+        else if (r.ok && j.status === 'counted') toast('🏆 Game added to the leaderboard');
+      } catch (e) { keep.push(it); lbLast = { t: Date.now(), text: 'could not reach the server (' + ((e && e.message) || e) + '), will retry' }; }   // offline: try again later
     }
     setLS('gf_pending', JSON.stringify(keep));
   } finally { flushing = false; }
@@ -2197,7 +2198,8 @@ setInterval(flushReports, 60000); setTimeout(flushReports, 4000);
 
 const lbModal = document.createElement('div');
 lbModal.id = 'lbModal'; lbModal.className = 'hidden';
-lbModal.innerHTML = '<div class="box"><div class="lbhead"><h2 id="lbTitle"></h2><button id="lbClose" class="secondary">✕</button></div><div id="lbTabs"></div><div id="lbBody"></div></div>';
+lbModal.innerHTML = '<div class="box"><div class="lbhead"><h2 id="lbTitle"></h2><div class="lbbtns"><button id="lbCopy" class="secondary">📋 Copy</button><button id="lbSave" class="secondary">💾 Save</button><button id="lbClose" class="secondary">✕</button></div></div><div id="lbTabs"></div><div id="lbBody"></div>' +
+  '<div id="lbSrv" class="small muted"><div>Server: <b id="lbSrvUrl"></b></div><div id="lbSrvState"></div><div id="lbLast"></div><div class="row"><input id="lbSrvIn" placeholder="https://yourlaptop.tailxxxx.ts.net" autocomplete="off"><button id="lbSrvSave" class="secondary">Save</button></div></div></div>';
 document.body.appendChild(lbModal);
 $('lbClose').onclick = () => lbModal.classList.add('hidden');
 lbModal.addEventListener('click', e => { if (e.target === lbModal) lbModal.classList.add('hidden'); });
@@ -2210,30 +2212,88 @@ const LB_TABS = [
   ['rivals', '⚔️ Rivals']
 ];
 let lbData = null, lbTab = 'wins';
+function lbRows() {
+  if (!lbData) return null;
+  if (lbTab === 'rivals') return lbData.rivals.map((r, i) => ({ rank: i + 1, name: r.a + ' ⚔️ ' + r.b, val: r.total + ' pulls · ' + r.a + ' → ' + r.ab + ' · ' + r.b + ' → ' + r.ba }));
+  const t = LB_TABS.find(x => x[0] === lbTab);
+  return lbData.players.filter(p => !t[4] || t[4](p)).map(p => ({ p, v: t[2](p) })).filter(x => x.v > 0).sort((a, b) => b.v - a.v).slice(0, 25).map((x, i) => ({ rank: i + 1, name: x.p.name, val: t[3](x.p) }));
+}
 function drawLb() {
   $('lbTabs').innerHTML = LB_TABS.map(t => '<button class="secondary' + (t[0] === lbTab ? ' on' : '') + '" data-tab="' + t[0] + '">' + t[1] + '</button>').join('');
   $('lbTabs').querySelectorAll('button').forEach(b => b.onclick = () => { lbTab = b.dataset.tab; drawLb(); });
-  const body = $('lbBody');
-  if (!lbData) { body.innerHTML = '<p class="muted">Loading…</p>'; return; }
-  if (lbTab === 'rivals') {
-    body.innerHTML = lbData.rivals.length ? lbData.rivals.map((r, i) => '<div class="lbrow"><b>' + (i + 1) + '</b><span class="n">' + esc(r.a) + ' ⚔️ ' + esc(r.b) + '</span><span class="v">' + r.total + ' pulls<br>' + esc(r.a) + ' → ' + r.ab + ' · ' + esc(r.b) + ' → ' + r.ba + '</span></div>').join('') : '<p class="muted">No rivalries yet. Pairs need at least 3 pulls between them.</p>';
-    return;
-  }
-  const t = LB_TABS.find(x => x[0] === lbTab);
-  const rows = lbData.players.filter(p => !t[4] || t[4](p)).map(p => ({ p, v: t[2](p) })).filter(x => x.v > 0).sort((a, b) => b.v - a.v).slice(0, 25);
-  body.innerHTML = rows.length ? rows.map((x, i) => '<div class="lbrow"><b>' + (i + 1) + '</b><span class="n">' + esc(x.p.name) + '</span><span class="v">' + esc(t[3](x.p)) + '</span></div>').join('') : '<p class="muted">Nothing here yet' + (lbTab === 'acc' ? ' (needs 20 honest asks)' : '') + '.</p>';
+  const rows = lbRows(), body = $('lbBody');
+  if (!rows) { body.innerHTML = '<p class="muted">Loading…</p>'; return; }
+  body.innerHTML = rows.length ? rows.map(r => '<div class="lbrow"><b>' + r.rank + '</b><span class="n">' + esc(r.name) + '</span><span class="v">' + esc(r.val) + '</span></div>').join('')
+    : '<p class="muted">Nothing here yet' + (lbTab === 'acc' ? ' (needs 20 honest asks)' : lbTab === 'rivals' ? ' (a pair needs at least 3 pulls between them)' : '') + '.</p>';
 }
-function openLb(title) { $('lbTitle').textContent = title; lbModal.classList.remove('hidden'); }
-async function openLeaderboard() {
-  if (!LB_URL) return;
-  openLb('🏆 Leaderboard'); lbData = null; drawLb();
+function openLb(title, admin) {
+  $('lbTitle').textContent = title;
+  ['lbSrv', 'lbCopy', 'lbSave'].forEach(id => $(id).classList.toggle('hidden', !!admin));
+  lbModal.classList.remove('hidden');
+}
+const ago = t => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? s + 's ago' : Math.round(s / 60) + ' min ago'; };
+function drawSrv() {
+  $('lbSrvUrl').textContent = lbUrl() || '(not set)'; $('lbSrvIn').value = lbUrl();
+  $('lbLast').textContent = lbLast ? 'Last game report from this device: ' + lbLast.text + ' (' + ago(lbLast.t) + ')' : 'No game has been reported from this device yet.';
+}
+async function testLb() {
+  const st = $('lbSrvState');
+  if (!lbUrl()) { st.textContent = ''; return; }
+  st.textContent = 'Checking the server…'; const t0 = Date.now();
   try {
-    const r = await lbFetch('/api/lb'); if (!r.ok) throw 0;
-    lbData = await r.json(); drawLb();
-  } catch (e) { $('lbBody').innerHTML = '<p class="muted">The leaderboard is offline right now (the laptop may be asleep). Your games are saved and will be sent when it is back.</p>'; }
+    const r = await lbFetch('/api/ping'); if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    st.textContent = '✓ Connected · server v' + (j.version || '?') + ' · ' + (Date.now() - t0) + ' ms · ' + (j.accounts ?? '?') + ' players · ' + (j.games ?? '?') + ' games counted';
+  } catch (e) { st.textContent = '✗ Can’t reach it (' + ((e && e.message) || e) + '). Check the address, that start.bat is running on the laptop, and that “tailscale funnel” is running.'; }
 }
-$('btnLb').classList.toggle('hidden', !LB_URL);
+async function openLeaderboard() {
+  openLb('🏆 Leaderboard'); lbData = null; drawLb(); drawSrv();
+  if (!lbUrl()) { $('lbBody').innerHTML = '<p class="muted">Paste your leaderboard server address below (just the address, like https://yourlaptop.tailxxxx.ts.net) to switch it on.</p>'; return; }
+  testLb();
+  try { const r = await lbFetch('/api/lb'); if (!r.ok) throw new Error('HTTP ' + r.status); lbData = await r.json(); drawLb(); }
+  catch (e) { $('lbBody').innerHTML = '<p class="muted">The leaderboard couldn’t be loaded. The line below says why. Your games are kept and will be sent when it’s back.</p>'; }
+}
+$('lbSrvSave').onclick = () => { const v = cleanLb($('lbSrvIn').value); setLS('gf_lb', v); flushReports(); openLeaderboard(); };
 $('btnLb').onclick = openLeaderboard;
+/** A picture of the tab you are looking at. */
+function lbCanvas() {
+  const rows = lbRows() || [], W = 1080, rowH = 70, head = 240, foot = 100, H = head + Math.max(rows.length, 1) * rowH + foot, F = '"Fira Sans", Inter, system-ui, sans-serif';
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  const cs = getComputedStyle(document.documentElement), felt = (cs.getPropertyValue('--felt') || '').trim() || '#0f4d33', gold = (cs.getPropertyValue('--gold') || '').trim() || '#f5c542';
+  const grad = g.createLinearGradient(0, 0, 0, H); grad.addColorStop(0, felt); grad.addColorStop(1, '#06241a'); g.fillStyle = grad; g.fillRect(0, 0, W, H);
+  g.fillStyle = 'rgba(255,255,255,.07)'; g.fillRect(40, 40, W - 80, H - 80);
+  const fitText = (t, w) => { while (g.measureText(t).width > w && t.length > 1) t = t.slice(0, -2) + '…'; return t; };
+  g.fillStyle = '#fff'; g.font = '700 64px ' + F; g.fillText('🏆 Go Fish leaderboard', 80, 130);
+  g.fillStyle = gold; g.font = '700 40px ' + F; g.fillText(LB_TABS.find(x => x[0] === lbTab)[1], 80, 195);
+  rows.forEach((r, i) => {
+    const y = head + i * rowH + 50;
+    g.textAlign = 'left'; g.fillStyle = gold; g.font = '700 40px ' + F; g.fillText(String(r.rank), 80, y);
+    g.fillStyle = '#fff'; g.font = '700 40px ' + F; const name = fitText(r.name, 470); g.fillText(name, 160, y);
+    const used = g.measureText(name).width;
+    g.textAlign = 'right'; g.fillStyle = 'rgba(255,255,255,.78)'; g.font = '500 30px ' + F; g.fillText(fitText(r.val, W - 80 - (160 + used + 30) - 80 + 80), W - 80, y);
+  });
+  if (!rows.length) { g.textAlign = 'left'; g.fillStyle = 'rgba(255,255,255,.7)'; g.font = '500 34px ' + F; g.fillText('Nothing here yet', 80, head + 50); }
+  g.textAlign = 'left'; g.fillStyle = 'rgba(255,255,255,.55)'; g.font = '500 28px ' + F; g.fillText('Go Fish Online · v' + VERSION + ' · ' + new Date().toLocaleDateString(), 80, H - 60);
+  return c;
+}
+async function lbBlob() { try { await document.fonts.ready; } catch (e) {} return new Promise(r => lbCanvas().toBlob(r, 'image/png')); }
+$('lbCopy').onclick = async () => {
+  if (!lbData) return toast('Nothing to copy yet.');
+  try {
+    if (!navigator.clipboard || !window.ClipboardItem) throw new Error('unsupported');
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': lbBlob() })]);        // handing over the promise keeps Safari happy
+    toast('Leaderboard image copied');
+  } catch (e) { toast('This browser can’t copy images. Use Save instead.'); }
+};
+$('lbSave').onclick = async () => {
+  if (!lbData) return toast('Nothing to save yet.');
+  const blob = await lbBlob(); if (!blob) return toast('Could not make the image.');
+  const file = new File([blob], 'go-fish-leaderboard.png', { type: 'image/png' });
+  try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Go Fish leaderboard' }); return; } }   // phones: pick “Save Image” / Photos / Gallery
+  catch (e) { if (e && e.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'go-fish-leaderboard.png'; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000); toast('Saved to your downloads');
+};
 
 /* Secret menu: tap the version label 7 times, then enter the admin key (printed by the server) to merge two accounts. */
 let verTaps = 0, verTapT = 0;
@@ -2242,7 +2302,7 @@ document.querySelectorAll('.ver').forEach(el => el.addEventListener('click', () 
   if (verTaps >= 7) { verTaps = 0; adminMenu(); }
 }));
 async function adminMenu() {
-  if (!LB_URL) return toast('No leaderboard address is set.');
+  if (!lbUrl()) return toast('No leaderboard address is set. Open the leaderboard and paste it there.');
   const key = window.prompt('Admin key:'); if (!key) return;
   try {
     const r = await lbFetch('/api/admin/accounts', { headers: { 'x-admin-key': key } });
@@ -2250,7 +2310,7 @@ async function adminMenu() {
     if (!r.ok) throw 0;
     const accs = (await r.json()).accounts.sort((a, b) => a.name.localeCompare(b.name));
     const opts = accs.map(a => '<option value="' + a.tag + '">' + esc(a.name) + ' · ' + a.games + ' games' + (a.names.length > 1 ? ' · also ' + esc(a.names.filter(n => n !== a.name).join(', ')) : '') + '</option>').join('');
-    openLb('🔧 Merge accounts'); $('lbTabs').innerHTML = '';
+    openLb('🔧 Merge accounts', true); $('lbTabs').innerHTML = '';
     $('lbBody').innerHTML = '<p class="muted">Two names that are really one person (two devices, two spellings). All stats go into the first account, and future games from either browser count for it. A backup of the data is saved first.</p>' +
       '<label class="small">Keep this account</label><select id="mgKeep">' + opts + '</select><label class="small">Merge this one into it</label><select id="mgFrom">' + opts + '</select><button id="mgGo" class="admin-btn">Merge</button>';
     $('mgFrom').selectedIndex = Math.min(1, accs.length - 1);
@@ -2267,8 +2327,27 @@ async function adminMenu() {
 }
 /* ---------- stacks display, elapsed time, change log, host hand-over button ---------- */
 let stackRanks = getLS('gf_stackranks', '0') === '1';
+let oppScale = [1, 1.1, 1.15, 1.2].includes(Number(getLS('gf_opps', '1'))) ? Number(getLS('gf_opps', '1')) : 1;
+const OPP_STEPS = [1, 1.1, 1.15, 1.2];
+$('noPid').onchange = e => { hostIgnorePid = e.target.checked; };
+/** Settings buttons: a chip that reads "name: status" and flips when tapped. */
+const CHIPS = [
+  { id: 'chShadow', text: () => 'Shadows: ' + (getLS('gf_shadow', 'on') === 'off' ? 'off' : 'on'), on: () => getLS('gf_shadow', 'on') !== 'off',
+    tap: () => { const v = getLS('gf_shadow', 'on') === 'off' ? 'on' : 'off'; setLS('gf_shadow', v); if (V) V.setShadows(v); } },
+  { id: 'chStacks', text: () => 'Stacks: ' + (stackRanks ? 'ranks' : 'count'), on: () => stackRanks,
+    tap: () => { stackRanks = !stackRanks; $('stackRanksChk').checked = stackRanks; setLS('gf_stackranks', stackRanks ? '1' : '0'); } },
+  { id: 'chOpp', text: () => 'Opponent cards: ' + (oppScale === 1 ? 'normal' : '+' + Math.round((oppScale - 1) * 100) + '%'), on: () => oppScale !== 1,
+    tap: () => { oppScale = OPP_STEPS[(OPP_STEPS.indexOf(oppScale) + 1) % OPP_STEPS.length]; setLS('gf_opps', String(oppScale)); } },
+  { id: 'chMid', text: () => 'Join mid-game: ' + ($('allowMid').checked ? 'on' : 'off'), on: () => $('allowMid').checked,
+    tap: () => { $('allowMid').checked = !$('allowMid').checked; if (isHost && G) { G.allowMid = $('allowMid').checked; broadcast(); } } },
+  { id: 'chPid', text: () => 'Debug: ignore player id: ' + (hostIgnorePid ? 'on' : 'off'), on: () => hostIgnorePid,
+    tap: () => { hostIgnorePid = !hostIgnorePid; $('noPid').checked = hostIgnorePid; } }
+];
+function refreshChips() { CHIPS.forEach(c => { const el = $(c.id); if (!el) return; el.textContent = c.text(); el.classList.toggle('on', !!c.on()); }); }
+CHIPS.forEach(c => { $(c.id).onclick = () => { c.tap(); refreshChips(); }; });
+if (!matchMedia('(pointer:coarse)').matches) $('chOpp').classList.add('hidden'); else $('chOpp').classList.remove('hidden');   // only on touch devices
+refreshChips();
 $('stackRanksChk').checked = stackRanks;
-$('stackRanksChk').onchange = e => { stackRanks = e.target.checked; setLS('gf_stackranks', stackRanks ? '1' : '0'); };
 function fmtElapsed(ms) { const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(r).padStart(2, '0'); }
 function tickElapsed() {
   const ms = clockInfo.ms + (clockInfo.run ? Date.now() - clockInfo.at : 0), t = fmtElapsed(ms);
@@ -2283,6 +2362,12 @@ $('btnHandOver').onclick = () => {
 };
 /** One entry per update, newest first. */
 const CHANGELOG = [
+  { v: '4.6', date: '4 Dec 2026', items: [
+    'Handing the host over now keeps every player on their own seat and cards. The debug “ignore player id” switch had no effect before, which is why several tabs of one browser fought over seats.',
+    'The settings are now chips (Shadows: on, Stacks: count…). Soft shadows are gone, and touch devices can make opponents’ cards 10%, 15% or 20% bigger.',
+    'The leaderboard can copy or save a picture of the tab you are looking at, and shows the server connection and the last game report.',
+    'Vibration is gone completely.'
+  ] },
   { v: '4.5', date: '2 Dec 2026', items: [
     'You can hand hosting over to another player (Settings). If the host leaves by accident, another player takes over automatically.',
     'The elapsed time now shows under the room code.',
@@ -2446,7 +2531,7 @@ let RX=7.6,RZ=4.9;
 const L=h=>new T.Color(h).convertSRGBToLinear();
 const rd=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
 rd.setPixelRatio(Math.min(devicePixelRatio,2));rd.outputEncoding=T.sRGBEncoding;rd.physicallyCorrectLights=true;
-rd.shadowMap.enabled=true;rd.shadowMap.type=T.VSMShadowMap;$('stage').appendChild(rd.domElement);
+rd.shadowMap.enabled=true;rd.shadowMap.type=T.PCFSoftShadowMap;$('stage').appendChild(rd.domElement);
 const AN=rd.capabilities.getMaxAnisotropy();
 const sc=new T.Scene();sc.background=L(0x070a0f);sc.fog=new T.Fog(L(0x070a0f),30,58);
 const cam=new T.PerspectiveCamera(45,1,2,80);
@@ -2561,10 +2646,10 @@ const exo=(YS-1.1)*.8;                                   // a bigger hand sits a
  sc.fog.near=best.d+18;sc.fog.far=best.d+48;
  if(you){you.g.scale.setScalar(YS);you.g.updateMatrixWorld(true);for(const k in hands)relayoutSets(hands[k],meta[hands[k].pid])}}
 // ---------- shadows: soft blurred (VSM) where the GPU copes, simple (PCF) on touch devices, or off ----------
-function applyShadow(mode){const coarse=matchMedia('(pointer:coarse)').matches,eff=mode==='auto'?(coarse?'simple':'soft'):mode;
- rd.shadowMap.enabled=eff!=='off';rd.shadowMap.type=eff==='soft'?T.VSMShadowMap:T.PCFSoftShadowMap;key.castShadow=eff!=='off';key.shadow.bias=eff==='soft'?-.0004:-.0009;
+function applyShadow(mode){const eff=mode==='off'?'off':'simple';
+ rd.shadowMap.enabled=eff!=='off';rd.shadowMap.type=T.PCFSoftShadowMap;key.castShadow=eff!=='off';key.shadow.bias=-.0009;
  sc.traverse(o=>{if(o.material)(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{m.needsUpdate=true})});rd.shadowMap.needsUpdate=true}
-applyShadow(cb.getShadow?cb.getShadow():'auto');
+applyShadow(cb.getShadow?cb.getShadow():'on');
 addEventListener('resize',fit);
 fit();
 // ---------- seats: one per player in the room, me at the bottom, turn order runs clockwise ----------
@@ -2612,7 +2697,7 @@ function lay(c,u,ne,h,sl,lift){
  const op=h!==you,step=Math.min(.17,(op?1.5:youSpread)/Math.max(ne,1)),th=((ne-1)/2-u)*step;
  q.setFromAxisAngle(Z,th);if(op)q.multiply(q2.setFromAxisAngle(Y,.45*th)); // opponents: fan also curls (yaw) around their side
  loc.compose(v.set(-(R+sl)*Math.sin(th),(R+sl)*Math.cos(th)-R+0,u*(op?.042:.01)+(op?.225*R*th*th:0)),q,one);
- m4.multiplyMatrices(h.g.matrixWorld,loc);m4.decompose(tp,tq,ts);tp.y+=lift}
+ m4.multiplyMatrices(h.g.matrixWorld,loc);m4.decompose(tp,tq,ts);if(op&&oppScale!==1)ts.multiplyScalar(oppScale);tp.y+=lift}
 const ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
 function glide(c,dt,a){const g=c.g,f=c.fly;
  if(f){f.t+=dt/f.d;const k=ease(Math.min(1,f.t));g.position.lerpVectors(f.p,tp,k);g.position.y+=Math.sin(Math.PI*k)*f.h;g.quaternion.slerpQuaternions(f.q,tq,k);g.scale.lerp(ts,k);if(f.t>=1)c.fly=null}
@@ -2754,6 +2839,13 @@ return{hold,ready,whenHalf:f=>{halfCbs.push(f)},whenReady:f=>{readyCbs.push(f)},
 (function bootFromStorage() {
   let to = null, auto = null;
   try { to = sessionStorage.getItem('gf_takeover'); auto = sessionStorage.getItem('gf_auto'); sessionStorage.removeItem('gf_takeover'); sessionStorage.removeItem('gf_auto'); } catch (e) {}
+  if (to || auto) {
+    const c = document.createElement('div'); c.id = 'bootCover';
+    c.style.cssText = 'position:fixed;inset:0;z-index:300;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;background:var(--felt,#0f4d33);color:#fff;font-weight:700;font-size:1.1rem';
+    c.textContent = to ? '👑 You are the host now… getting the table ready' : 'The host changed. Rejoining your seat…';
+    document.body.appendChild(c);
+    setTimeout(() => { const x = $('bootCover'); if (x) x.remove(); }, 25000);   // never leave the cover up if something goes wrong
+  }
   if (to) {
     try {
       const b = JSON.parse(to);
@@ -2767,7 +2859,7 @@ return{hold,ready,whenHalf:f=>{halfCbs.push(f)},whenReady:f=>{readyCbs.push(f)},
       const b = JSON.parse(auto); let ses = {}; try { ses = JSON.parse(getLS('gf_session', '{}')) || {}; } catch (e) {}
       myName = b.name || ses.name || myName; $('inName').value = myName; hostGen = b.gen; following = true;
       setStatus('Reconnecting to the new host…'); $('btnCreate').disabled = $('btnJoin').disabled = true;
-      joinRoom(b.code, ses.code === b.code ? ses.token : '', false, b.gen);
+      joinRoom(b.code, b.token !== undefined ? b.token : (ses.code === b.code ? ses.token : ''), false, b.gen);
     } catch (e) { console.warn('follow failed', e); }
   }
 })();
