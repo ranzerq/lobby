@@ -584,7 +584,7 @@
 /* ==================================================================
    1. CONSTANTS & SMALL HELPERS
    ================================================================== */
-const VERSION = '4.9';                                // bump on every release: old cached pages get a clear 'refresh' message
+const VERSION = '5.0';                                // bump on every release: old cached pages get a clear 'refresh' message
 /** Address of your leaderboard server (what `tailscale funnel` printed), e.g. 'https://yourlaptop.tailxxxx.ts.net'. Leave '' to switch the leaderboard off. */
 const LB_URL = '';
 const PEER_OPTS = {};                              // TURN slot (off): { config: { iceServers: [ {urls:'stun:stun.l.google.com:19302'}, /* {urls:'turn:...',username:'',credential:''} */ ] } }
@@ -798,6 +798,7 @@ function advance() {
   while (G.phase === 'playing' && guard++ < 200) {
     if (checkOver()) break;
     const p = curPlayer();
+    if (p.hand.length === 0 && G.deck.length === 0) { passTurn(); continue; }   // out for good: no turn, no grace countdown, whether connected or not
     if (!p.connected) {
       if (p.grace) {                                   // first turn after dropping: wait 20s, others see a countdown
         p.grace = false; p.graceEnd = Date.now() + GRACE;
@@ -2011,6 +2012,7 @@ function renderOver(s) {
   const win = [rows[0]], total = rows.reduce((t, r) => t + r.b, 0), tiedOnStacks = rows.length > 1 && rows[1].b === rows[0].b;
   $('overTitle').textContent = '🏆 ' + win[0].p.name + ' wins!';
   $('overDetail').textContent = 'Winning score: ' + win[0].b + ' stack' + (win[0].b === 1 ? '' : 's') + (tiedOnStacks ? ' · decided on pulls' : '') + (total < 13 ? ' · the game ended early, nobody could make a move' : '');
+  loadH2C().catch(() => {});                       // get the screenshot tool ready while people look at the standings
   overData = { title: '🏆 ' + win[0].p.name + ' wins!', sub: 'Final standings · ' + fmtElapsed(clockInfo.ms), rows: rows.map(r => ({ rank: r.rank, name: r.p.name, val: r.b + ' stack' + (r.b === 1 ? '' : 's') + ' · ' + r.st.hits + '/' + r.st.asks + ' pulls' })) };
   const medal = r => r === 1 ? '🥇' : r === 2 ? '🥈' : r === 3 ? '🥉' : '';
   const top = rows.slice(0, 3), order = top.length === 3 ? [top[1], top[0], top[2]] : top.length === 2 ? [top[1], top[0]] : top;
@@ -2325,7 +2327,26 @@ function boardCanvas(title, sub, rows, foot) {
 }
 const lbCanvas = () => boardCanvas('🏆 Go Fish leaderboard', LB_TABS.find(x => x[0] === lbTab)[1], lbRows() || []);
 const overCanvas = () => boardCanvas(overData.title, overData.sub, overData.rows);
-async function canvasBlob(make) { try { await document.fonts.ready; } catch (e) {} return new Promise(r => make().toBlob(r, 'image/png')); }
+/** The picture is taken of the real standings card on screen (so it looks exactly like it). The drawn version above is only the fallback. */
+let h2cPromise = null;
+function loadH2C() {
+  if (window.html2canvas) return Promise.resolve(window.html2canvas);
+  return h2cPromise || (h2cPromise = new Promise((res, rej) => {
+    const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
+    sc.onload = () => window.html2canvas ? res(window.html2canvas) : rej(new Error('no html2canvas')); sc.onerror = () => { h2cPromise = null; rej(new Error('could not load')); };
+    document.head.appendChild(sc);
+  }));
+}
+async function standingsCanvas() {
+  const h2c = await loadH2C(), card = document.querySelector('#overBanner .lbcard');
+  if (!card) throw new Error('no standings on screen');
+  return h2c(card, { scale: 2, backgroundColor: null, useCORS: true, logging: false, onclone: doc => {
+    const c = doc.querySelector('#overBanner .lbcard'); c.style.maxHeight = 'none'; c.style.overflow = 'visible';
+    c.querySelectorAll('.row').forEach(r => { r.style.display = 'none'; });                          // the buttons are not part of the picture
+  } });
+}
+const standingsPicture = async () => { try { return await standingsCanvas(); } catch (e) { toast('Used a simple layout: the screenshot tool could not load.'); return overCanvas(); } };
+async function canvasBlob(make) { try { await document.fonts.ready; } catch (e) {} const c = await make(); return new Promise(r => c.toBlob(r, 'image/png')); }
 async function copyImage(make) {
   try {
     if (!navigator.clipboard || !window.ClipboardItem) throw new Error('unsupported');
@@ -2343,8 +2364,8 @@ async function saveImage(make, name) {
 }
 $('lbCopy').onclick = () => lbData ? copyImage(lbCanvas) : toast('Nothing to copy yet.');
 $('lbSave').onclick = () => lbData ? saveImage(lbCanvas, 'go-fish-leaderboard.png') : toast('Nothing to save yet.');
-$('btnOverCopy').onclick = () => overData ? copyImage(overCanvas) : toast('Nothing to copy yet.');
-$('btnOverSave').onclick = () => overData ? saveImage(overCanvas, 'go-fish-final-standings.png') : toast('Nothing to save yet.');
+$('btnOverCopy').onclick = () => overData ? copyImage(standingsPicture) : toast('Nothing to copy yet.');
+$('btnOverSave').onclick = () => overData ? saveImage(standingsPicture, 'go-fish-final-standings.png') : toast('Nothing to save yet.');
 
 /* Secret menu: tap the version label 7 times, then enter the admin key (printed by the server) to merge two accounts. */
 let verTaps = 0, verTapT = 0;
@@ -2413,6 +2434,10 @@ $('btnHandOver').onclick = () => {
 };
 /** One entry per update, newest first. */
 const CHANGELOG = [
+  { v: '5.0', date: '5 Dec 2026', items: [
+    'The standings picture (Copy / Save image) is now a photo of the real standings screen, so it looks exactly like it.',
+    'A player who is out of the game (no cards, empty pile) never gets a turn or a “waiting for…” countdown any more, even after disconnecting and reconnecting.'
+  ] },
   { v: '4.9', date: '5 Dec 2026', items: [
     'Host takeover fixed: the stand-in’s copy of the game is now at most a quarter second behind, so after a crash nobody loses or swaps a card, and events keep their numbering so the table stays in sync.',
     'Tested in a simulator: a host crash, a refresh with “Resume hosting”, and a manual hand-over all bring everyone back to their own seat and cards.'
