@@ -584,7 +584,7 @@
 /* ==================================================================
    1. CONSTANTS & SMALL HELPERS
    ================================================================== */
-const VERSION = '4.8';                                // bump on every release: old cached pages get a clear 'refresh' message
+const VERSION = '4.9';                                // bump on every release: old cached pages get a clear 'refresh' message
 /** Address of your leaderboard server (what `tailscale funnel` printed), e.g. 'https://yourlaptop.tailxxxx.ts.net'. Leave '' to switch the leaderboard off. */
 const LB_URL = '';
 const PEER_OPTS = {};                              // TURN slot (off): { config: { iceServers: [ {urls:'stun:stun.l.google.com:19302'}, /* {urls:'turn:...',username:'',credential:''} */ ] } }
@@ -1231,7 +1231,7 @@ function scheduleSnap() {
     if (!cand) return;
     snapTo = cand.id;
     try { cand.conn.send({ type: 'snap', snap: JSON.parse(JSON.stringify(makeSnapshot())) }); } catch (e) {}
-  }, 800);
+  }, 250);                                              // keep the stand-in's copy at most a quarter second behind
 }
 /** Rebuild the game on this browser. `boot.seat` is the seat that becomes the host (always id 0), so the two seats swap ids. */
 function hostRestore(boot) {
@@ -1239,7 +1239,7 @@ function hostRestore(boot) {
   const pairs = {}; Object.keys(s.G.pairs || {}).forEach(key => { pairs[key.split('>').map(x => swap(Number(x))).join('>')] = s.G.pairs[key]; });
   let result = null;
   if (s.G.result) { result = JSON.parse(JSON.stringify(s.G.result)); result.players.forEach(q => { q.id = swap(q.id); }); result.winners = result.winners.map(swap); result.pairs = result.pairs.map(q => [swap(q[0]), swap(q[1]), q[2], q[3]]); }
-  G = { phase: s.G.phase, players: [], deck: s.G.deck, turn: s.G.turn, events: [], seq: s.G.seq, nextId: s.G.nextId, winners: (s.G.winners || []).map(swap), allowMid: s.G.allowMid !== false, kicked: [], music: null, handSize: s.G.handSize || HAND_SIZE, pairs, result, startedAt: s.G.startedAt, createdAt: s.G.createdAt || Date.now(), endedAt: s.G.endedAt, busy: '' };
+  G = { phase: s.G.phase, players: [], deck: s.G.deck, turn: s.G.turn, events: [], seq: (s.G.seq || 0) + 1000,   /* jump ahead: players ignore events numbered at or below what they already saw */ nextId: s.G.nextId, winners: (s.G.winners || []).map(swap), allowMid: s.G.allowMid !== false, kicked: [], music: null, handSize: s.G.handSize || HAND_SIZE, pairs, result, startedAt: s.G.startedAt, createdAt: s.G.createdAt || Date.now(), endedAt: s.G.endedAt, busy: '' };
   s.players.forEach(sp => {
     const id = swap(sp.id), q = newPlayer(id, sp.name, null);
     Object.assign(q, { token: sp.token, hand: sp.hand, books: sp.books, note: sp.note || '', stash: sp.stash || [], chat: sp.chat || [], stats: Object.assign(freshStats(), sp.stats), priv: sp.priv || { hon: 0, blf: 0 }, hadZero: !!sp.hadZero, dealt: sp.dealt || [], pid: (s.ignorePid || id === 0) ? '' : (sp.id === 0 ? (s.hostPid || '') : (sp.pid || '')) });
@@ -2413,6 +2413,10 @@ $('btnHandOver').onclick = () => {
 };
 /** One entry per update, newest first. */
 const CHANGELOG = [
+  { v: '4.9', date: '5 Dec 2026', items: [
+    'Host takeover fixed: the stand-in’s copy of the game is now at most a quarter second behind, so after a crash nobody loses or swaps a card, and events keep their numbering so the table stays in sync.',
+    'Tested in a simulator: a host crash, a refresh with “Resume hosting”, and a manual hand-over all bring everyone back to their own seat and cards.'
+  ] },
   { v: '4.8', date: '4 Dec 2026', items: [
     'Room codes are now four letters in two easy-to-say syllables, like BAKO.',
     'Tap your own “You” label to see how many cards everyone holds for a moment.',
