@@ -317,9 +317,12 @@
   #btnAsk { grid-column: 1 / -1; }
   #cntRow { display: flex; gap: 6px; } .cb { min-width: 46px; background: var(--btn2); border: 2px solid transparent; }
   html, body { overscroll-behavior: none; }
+  .fab #fabLb { display: none; } body.ingame .fab #fabLb { display: inline-block; }
+  .lab.you { pointer-events: auto; cursor: pointer; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   .chip { border-radius: 999px; padding: 8px 14px; min-height: 0; font-size: .9rem; font-weight: 700; background: rgba(255,255,255,.08); border: 1px solid var(--panel-border); color: inherit; }
   .chip.on { background: var(--accent); border-color: var(--gold); }
+  .chips.col { flex-direction: column; align-items: stretch; } .chips.col .chip { text-align: left; width: 100%; }
   .lbbtns { display: flex; gap: 6px; } #lbSrv { border-top: 1px solid var(--panel-border); padding-top: 8px; } #lbSrv summary { cursor: pointer; } #lbSrv > div { margin-top: 4px; }
   #roomTag small { display: block; font-size: .62em; font-weight: 600; letter-spacing: .06em; opacity: .8; line-height: 1.1; }
   .changelog { margin-top: 14px; text-align: left; } .changelog summary { cursor: pointer; color: var(--muted); font-size: .85rem; }
@@ -484,6 +487,7 @@
     <div id="rejoinBox" class="hidden" style="margin-top:14px"><button id="btnRejoin" class="secondary" style="width:100%"></button></div>
     <div id="resumeBox" class="hidden" style="margin-top:14px"><button id="btnResume" class="secondary" style="width:100%"></button><button id="btnResumeDrop" class="secondary" style="width:100%;margin-top:6px;opacity:.7">Forget the saved game</button></div>
   </div>
+  <details class="changelog" style="max-width:440px;margin:14px auto 0"><summary>📜 What’s new</summary><div id="changelogBody2"></div></details>
   <div class="ver">Version <span class="vtxt"></span></div>
 </div>
 
@@ -503,6 +507,7 @@
     <div class="row" style="margin-top:16px">
       <button id="btnStart">Start Game</button>
     </div>
+    <button id="btnLbLobby" class="secondary" style="width:100%;margin-top:10px;min-height:52px;font-size:1.05rem">🏆 Leaderboard</button>
     <div id="lobbyHint" class="muted" style="margin-top:8px"></div>
     <details class="changelog"><summary>📜 What’s new</summary><div id="changelogBody"></div></details>
     <div class="ver">Version <span class="vtxt"></span></div>
@@ -528,6 +533,7 @@
       <div class="podium" id="podium"></div>
       <div id="lbList"></div>
       <div class="lbme" id="lbMe"></div>
+      <div class="row" style="justify-content:center"><button id="btnOverCopy" class="secondary">📋 Copy image</button><button id="btnOverSave" class="secondary">💾 Save image</button></div>
       <div class="row" style="justify-content:center"><button id="btnAgain" class="hidden">Play Again (back to lobby)</button><div id="lbWait" class="muted hidden">Waiting for the host to start a new game…</div></div>
     </div>
   </div>
@@ -542,7 +548,7 @@
   </div>
 </div>
 
-<div class="fab"><button id="fabMus" title="Pause / play music (just for you)">⏸</button><button id="fabChat" title="Chat">💬<span id="unread" class="hidden">0</span></button><button id="fabSet" title="Settings">⚙️</button></div>
+<div class="fab"><button id="fabLb" title="Leaderboard">🏆</button><button id="fabMus" title="Pause / play music (just for you)">⏸</button><button id="fabChat" title="Chat">💬<span id="unread" class="hidden">0</span></button><button id="fabSet" title="Settings">⚙️</button></div>
 <div id="drawer" class="drawer hidden">
   <div id="paneChat"><div id="chatLog"></div><div class="row"><input id="chatIn" maxlength="200" placeholder="Message…" autocomplete="off"><button id="chatSend">Send</button></div></div>
   <div id="paneSet" class="hidden">
@@ -551,7 +557,7 @@
     <label class="small" for="vol">Music volume</label><input id="vol" type="range" min="0" max="100" value="25">
     <label class="small" for="sfxVol">Sound effects volume</label><input id="sfxVol" type="range" min="0" max="100" value="70">
     <button id="btnLb" class="secondary" style="width:100%">🏆 Leaderboard</button>
-    <div class="chips"><button class="chip" id="chShadow"></button><button class="chip" id="chStacks"></button><button class="chip hidden" id="chOpp"></button></div>
+    <div class="chips col"><button class="chip" id="chShadow"></button><button class="chip" id="chStacks"></button><button class="chip hidden" id="chOpp"></button><button class="chip hostchip hidden" id="chMid"></button><button class="chip hostchip hidden" id="chPid"></button></div>
     <input id="stackRanksChk" type="checkbox" class="hidden">
     <button id="btnInstall" class="secondary hidden" style="width:100%">📲 Install as an app</button>
     <div id="iosHint" class="small muted hidden">To install on an iPhone or iPad: tap Share, then “Add to Home Screen”.</div>
@@ -561,7 +567,6 @@
       <label class="small" for="hostPick">Host: hand hosting over to</label>
       <div class="row"><select id="hostPick"></select><button id="btnHandOver" class="secondary">👑 Hand over</button></div>
       <input id="noPid" type="checkbox" class="hidden">
-      <div class="chips"><button class="chip" id="chMid"></button><button class="chip" id="chPid"></button></div>
     </div>
     <div class="ver">Version <span class="vtxt"></span></div>
   </div>
@@ -579,7 +584,7 @@
 /* ==================================================================
    1. CONSTANTS & SMALL HELPERS
    ================================================================== */
-const VERSION = '4.7';                                // bump on every release: old cached pages get a clear 'refresh' message
+const VERSION = '4.8';                                // bump on every release: old cached pages get a clear 'refresh' message
 /** Address of your leaderboard server (what `tailscale funnel` printed), e.g. 'https://yourlaptop.tailxxxx.ts.net'. Leave '' to switch the leaderboard off. */
 const LB_URL = '';
 const PEER_OPTS = {};                              // TURN slot (off): { config: { iceServers: [ {urls:'stun:stun.l.google.com:19302'}, /* {urls:'turn:...',username:'',credential:''} */ ] } }
@@ -942,10 +947,10 @@ function createRoom() {
   $('btnCreate').disabled = $('btnJoin').disabled = true;
   tryCreatePeer(0);
 }
-function randomCode() {
-  let s = '';
-  for (let i = 0; i < 5; i++) s += CODE_CHARS[randInt(CODE_CHARS.length)];
-  return s;
+const CODE_CONS = 'BDFGHJKLMNPRSTVZ', CODE_VOW = 'AEIOU';
+function randomCode() {                              // two syllables: easy to say, hear and remember
+  const c = () => CODE_CONS[randInt(CODE_CONS.length)], v = () => CODE_VOW[randInt(CODE_VOW.length)];
+  return c() + v() + c() + v();
 }
 function tryCreatePeer(attempt, boot) {
   if (boot) { roomCode = boot.code; hostGen = boot.gen; } else { roomCode = randomCode(); hostGen = 0; }
@@ -1035,6 +1040,8 @@ function onGuestGone(conn) {
   if (!p || p.conn !== conn || !p.connected) return;
   if (G.phase === 'lobby') {
     G.players = G.players.filter(x => x !== p);
+    const note = p.name + ' left the lobby';
+    toast(note); G.players.forEach(q => { chatTo(q, { name: 'System', sys: true, text: note }); if (q.id !== 0 && q.conn && q.conn.open) try { q.conn.send({ type: 'toast', text: note }); } catch (e) {} });
   } else {
     p.connected = false; p.grace = true;
     emit({ t: 'left', name: p.name });
@@ -1075,11 +1082,11 @@ function hostChat(p, text) {
   const now = Date.now();
   if (p.mute > now) return chatTo(p, { name: 'System', sys: true, text: 'You are muted for ' + Math.ceil((p.mute - now) / 1000) + 's (spam).' });
   const key = text.toLowerCase();
-  p.chat = p.chat.filter(m => now - m.t < 15000);
+  p.chat = p.chat.filter(m => now - m.t < 20000);
   p.chat.push({ t: now, x: key });
-  if (p.chat.filter(m => now - m.t < 2500).length >= 3 || p.chat.filter(m => m.x === key).length >= 5) {
-    p.mute = now + 30000; p.chat = [];
-    return chatTo(p, { name: 'System', sys: true, text: 'Slow down! You are muted for 30 seconds.' });
+  if (p.chat.filter(m => now - m.t < 4000).length >= 6 || p.chat.filter(m => m.x === key).length >= 8) {      // 6 messages in 4 s, or the same one 8 times in 20 s
+    p.mute = now + 5000; p.chat = [];
+    return chatTo(p, { name: 'System', sys: true, text: 'Slow down! You are muted for 5 seconds.' });
   }
   G.players.forEach(q => chatTo(q, { name: p.name, text }));
 }
@@ -1199,12 +1206,26 @@ function makeSnapshot() {
   };
 }
 /** The host keeps ONE connected player up to date with a snapshot, so that player can take over if the host disappears. */
+let liveSig = '', liveAt = 0;
+function postLive(force) {
+  if (!isHost || !G || !lbUrl()) return;
+  const now = Date.now(), cur = G.phase === 'playing' ? G.players[G.turn] : null, hp = byId(0);
+  const players = G.players.map(q => ({ name: q.name, stacks: q.books.length, cards: q.hand.length, on: !!q.connected }));
+  const sig = G.phase + '|' + (cur ? cur.name : '') + '|' + players.map(q => q.name + q.stacks + q.cards + q.on).join(',');
+  if (!force && ((sig === liveSig && now - liveAt < 20000) || now - liveAt < 3000)) return;
+  liveSig = sig; liveAt = now;
+  const invite = INVITE_BASE ? INVITE_BASE + '?host=' + encodeURIComponent(hp ? hp.name : '') + '&room=' + roomCode : location.origin + location.pathname + '#' + roomCode;
+  lbFetch('/api/live', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ v: 1, code: roomCode, phase: G.phase, ms: clockMs(), turn: cur ? cur.name : '', dbg: !!hostIgnorePid, ver: VERSION, invite, players }) }).catch(() => {});
+}
+function clockMs() { const now = Date.now(), st = G.startedAt || now; return G.phase === 'lobby' ? now - (G.createdAt || now) : G.phase === 'over' ? (G.endedAt || now) - st : now - st; }
+setInterval(() => postLive(true), 20000);
 function scheduleSnap() {
   if (!isHost || !G || snapTimer) return;
   snapTimer = setTimeout(() => {
     snapTimer = null;
     if (!isHost || !G) return;
     writeHostSave();                                   // so the host can pick the game up again after an accidental refresh
+    postLive();
     const cand = G.players.find(p => p.id !== 0 && p.connected && p.conn && p.conn.open);
     if (snapTo !== null && (!cand || snapTo !== cand.id)) { const old = byId(snapTo); if (old && old.conn && old.conn.open) try { old.conn.send({ type: 'snap', clear: true }); } catch (e) {} snapTo = null; }
     if (!cand) return;
@@ -1310,6 +1331,7 @@ function joinRoom(codeIn, tokIn, isRetry, genIn) {
       }
       else if (msg.type === 'pong') onPong(msg);
       else if (msg.type === 'snap') deputySnap = msg.clear ? null : msg.snap;
+      else if (msg.type === 'toast') toast(String(msg.text || '').slice(0, 80));
       else if (msg.type === 'takeover') startTakeover(msg);
       else if (msg.type === 'migrate') followMigration(msg);
       else if (msg.type === 'musicStart') onMusicStart(msg.startedAt);
@@ -1974,6 +1996,7 @@ function applyStatus() {
   renderOver(s);
 }
 const ordinal = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 >> 3 ^ 1) && n % 10 < 4 ? n % 10 : 0]);
+let overData = null;
 function renderOver(s) {
   const box = $('overBanner');
   if (s.phase !== 'over') { box.classList.add('hidden'); overFor = ''; return; }
@@ -1988,6 +2011,7 @@ function renderOver(s) {
   const win = [rows[0]], total = rows.reduce((t, r) => t + r.b, 0), tiedOnStacks = rows.length > 1 && rows[1].b === rows[0].b;
   $('overTitle').textContent = '🏆 ' + win[0].p.name + ' wins!';
   $('overDetail').textContent = 'Winning score: ' + win[0].b + ' stack' + (win[0].b === 1 ? '' : 's') + (tiedOnStacks ? ' · decided on pulls' : '') + (total < 13 ? ' · the game ended early, nobody could make a move' : '');
+  overData = { title: '🏆 ' + win[0].p.name + ' wins!', sub: 'Final standings · ' + fmtElapsed(clockInfo.ms), rows: rows.map(r => ({ rank: r.rank, name: r.p.name, val: r.b + ' stack' + (r.b === 1 ? '' : 's') + ' · ' + r.st.hits + '/' + r.st.asks + ' pulls' })) };
   const medal = r => r === 1 ? '🥇' : r === 2 ? '🥈' : r === 3 ? '🥉' : '';
   const top = rows.slice(0, 3), order = top.length === 3 ? [top[1], top[0], top[2]] : top.length === 2 ? [top[1], top[0]] : top;
   $('podium').innerHTML = order.map(r => '<div class="pod p' + Math.min(3, r.rank) + '">' + (r.rank === 1 ? '<div class="crown">👑</div>' : '') +
@@ -2277,46 +2301,50 @@ async function openLeaderboard() {
   catch (e) { $('lbBody').innerHTML = '<p class="muted">The leaderboard couldn’t be loaded. The line below says why. Your games are kept and will be sent when it’s back.</p>'; }
 }
 $('lbSrvSave').onclick = () => { const v = cleanLb($('lbSrvIn').value); setLS('gf_lb', v); flushReports(); openLeaderboard(); };
-$('btnLb').onclick = openLeaderboard;
+$('btnLb').onclick = $('btnLbLobby').onclick = $('fabLb').onclick = openLeaderboard;
 /** A picture of the tab you are looking at. */
-function lbCanvas() {
-  const rows = lbRows() || [], W = 1080, rowH = 70, head = 240, foot = 100, H = head + Math.max(rows.length, 1) * rowH + foot, F = '"Fira Sans", Inter, system-ui, sans-serif';
+function boardCanvas(title, sub, rows, foot) {
+  const W = 1080, rowH = 70, head = 240, bot = 100, H = head + Math.max(rows.length, 1) * rowH + bot, F = '"Fira Sans", Inter, system-ui, sans-serif';
   const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
   const cs = getComputedStyle(document.documentElement), felt = (cs.getPropertyValue('--felt') || '').trim() || '#0f4d33', gold = (cs.getPropertyValue('--gold') || '').trim() || '#f5c542';
   const grad = g.createLinearGradient(0, 0, 0, H); grad.addColorStop(0, felt); grad.addColorStop(1, '#06241a'); g.fillStyle = grad; g.fillRect(0, 0, W, H);
   g.fillStyle = 'rgba(255,255,255,.07)'; g.fillRect(40, 40, W - 80, H - 80);
   const fitText = (t, w) => { while (g.measureText(t).width > w && t.length > 1) t = t.slice(0, -2) + '…'; return t; };
-  g.fillStyle = '#fff'; g.font = '700 64px ' + F; g.fillText('🏆 Go Fish leaderboard', 80, 130);
-  g.fillStyle = gold; g.font = '700 40px ' + F; g.fillText(LB_TABS.find(x => x[0] === lbTab)[1], 80, 195);
+  g.fillStyle = '#fff'; g.font = '700 64px ' + F; g.fillText(fitText(title, W - 160), 80, 130);
+  g.fillStyle = gold; g.font = '700 40px ' + F; g.fillText(sub, 80, 195);
   rows.forEach((r, i) => {
     const y = head + i * rowH + 50;
     g.textAlign = 'left'; g.fillStyle = gold; g.font = '700 40px ' + F; g.fillText(String(r.rank), 80, y);
     g.fillStyle = '#fff'; g.font = '700 40px ' + F; const name = fitText(r.name, 470); g.fillText(name, 160, y);
     const used = g.measureText(name).width;
-    g.textAlign = 'right'; g.fillStyle = 'rgba(255,255,255,.78)'; g.font = '500 30px ' + F; g.fillText(fitText(r.val, W - 80 - (160 + used + 30) - 80 + 80), W - 80, y);
+    g.textAlign = 'right'; g.fillStyle = 'rgba(255,255,255,.78)'; g.font = '500 30px ' + F; g.fillText(fitText(r.val, W - 160 - (160 + used + 30)), W - 80, y);
   });
   if (!rows.length) { g.textAlign = 'left'; g.fillStyle = 'rgba(255,255,255,.7)'; g.font = '500 34px ' + F; g.fillText('Nothing here yet', 80, head + 50); }
-  g.textAlign = 'left'; g.fillStyle = 'rgba(255,255,255,.55)'; g.font = '500 28px ' + F; g.fillText('Go Fish Online · v' + VERSION + ' · ' + new Date().toLocaleDateString(), 80, H - 60);
+  g.textAlign = 'left'; g.fillStyle = 'rgba(255,255,255,.55)'; g.font = '500 28px ' + F; g.fillText(foot || ('Go Fish Online · v' + VERSION + ' · ' + new Date().toLocaleDateString()), 80, H - 60);
   return c;
 }
-async function lbBlob() { try { await document.fonts.ready; } catch (e) {} return new Promise(r => lbCanvas().toBlob(r, 'image/png')); }
-$('lbCopy').onclick = async () => {
-  if (!lbData) return toast('Nothing to copy yet.');
+const lbCanvas = () => boardCanvas('🏆 Go Fish leaderboard', LB_TABS.find(x => x[0] === lbTab)[1], lbRows() || []);
+const overCanvas = () => boardCanvas(overData.title, overData.sub, overData.rows);
+async function canvasBlob(make) { try { await document.fonts.ready; } catch (e) {} return new Promise(r => make().toBlob(r, 'image/png')); }
+async function copyImage(make) {
   try {
     if (!navigator.clipboard || !window.ClipboardItem) throw new Error('unsupported');
-    await navigator.clipboard.write([new ClipboardItem({ 'image/png': lbBlob() })]);        // handing over the promise keeps Safari happy
-    toast('Leaderboard image copied');
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': canvasBlob(make) })]);        // handing over the promise keeps Safari happy
+    toast('Image copied');
   } catch (e) { toast('This browser can’t copy images. Use Save instead.'); }
-};
-$('lbSave').onclick = async () => {
-  if (!lbData) return toast('Nothing to save yet.');
-  const blob = await lbBlob(); if (!blob) return toast('Could not make the image.');
-  const file = new File([blob], 'go-fish-leaderboard.png', { type: 'image/png' });
-  try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Go Fish leaderboard' }); return; } }   // phones: pick “Save Image” / Photos / Gallery
+}
+async function saveImage(make, name) {
+  const blob = await canvasBlob(make); if (!blob) return toast('Could not make the image.');
+  const file = new File([blob], name, { type: 'image/png' });
+  try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Go Fish' }); return; } }   // phones: pick “Save Image” / Photos / Gallery
   catch (e) { if (e && e.name === 'AbortError') return; }
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'go-fish-leaderboard.png'; document.body.appendChild(a); a.click(); a.remove();
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000); toast('Saved to your downloads');
-};
+}
+$('lbCopy').onclick = () => lbData ? copyImage(lbCanvas) : toast('Nothing to copy yet.');
+$('lbSave').onclick = () => lbData ? saveImage(lbCanvas, 'go-fish-leaderboard.png') : toast('Nothing to save yet.');
+$('btnOverCopy').onclick = () => overData ? copyImage(overCanvas) : toast('Nothing to copy yet.');
+$('btnOverSave').onclick = () => overData ? saveImage(overCanvas, 'go-fish-final-standings.png') : toast('Nothing to save yet.');
 
 /* Secret menu: tap the version label 7 times, then enter the admin key (printed by the server) to merge two accounts. */
 let verTaps = 0, verTapT = 0;
@@ -2366,7 +2394,7 @@ const CHIPS = [
   { id: 'chPid', text: () => 'Debug: ignore player id: ' + (hostIgnorePid ? 'on' : 'off'), on: () => hostIgnorePid,
     tap: () => { hostIgnorePid = !hostIgnorePid; $('noPid').checked = hostIgnorePid; } }
 ];
-function refreshChips() { CHIPS.forEach(c => { const el = $(c.id); if (!el) return; el.textContent = c.text(); el.classList.toggle('on', !!c.on()); }); }
+function refreshChips() { CHIPS.forEach(c => { const el = $(c.id); if (!el) return; if (el.classList.contains('hostchip')) el.classList.toggle('hidden', !isHost); el.textContent = c.text(); el.classList.toggle('on', !!c.on()); }); }
 CHIPS.forEach(c => { $(c.id).onclick = () => { c.tap(); refreshChips(); }; });
 if (!matchMedia('(pointer:coarse)').matches) $('chOpp').classList.add('hidden'); else $('chOpp').classList.remove('hidden');   // only on touch devices
 refreshChips();
@@ -2385,6 +2413,14 @@ $('btnHandOver').onclick = () => {
 };
 /** One entry per update, newest first. */
 const CHANGELOG = [
+  { v: '4.8', date: '4 Dec 2026', items: [
+    'Room codes are now four letters in two easy-to-say syllables, like BAKO.',
+    'Tap your own “You” label to see how many cards everyone holds for a moment.',
+    'The final standings screen can copy or save a picture, and the leaderboard is a big button in the lobby (a trophy in the game).',
+    'The change log is also on the start screen, all settings buttons sit together in one column, and the chat filter is gentler (5 second mutes).',
+    'Players leaving the lobby now show “left the lobby”.',
+    'The host sends the room code, players and card counts to your server so the Discord bot can show live games.'
+  ] },
   { v: '4.7', date: '4 Dec 2026', items: [
     'Leaderboard: the server address now lives in one small file (leaderboard-config.js), so every device and browser uses it. The connection details are tucked away in the leaderboard window.',
     'Leaderboard test games with several tabs of one browser now count too (each tab reports as its own player).',
@@ -2407,7 +2443,7 @@ const CHANGELOG = [
     'Added this change log.'
   ] }
 ];
-$('changelogBody').innerHTML = CHANGELOG.map(c => '<h4>Version ' + esc(c.v) + ' · ' + esc(c.date) + '</h4><ul>' + c.items.map(i => '<li>' + esc(i) + '</li>').join('') + '</ul>').join('');
+$('changelogBody2').innerHTML = $('changelogBody').innerHTML = CHANGELOG.map(c => '<h4>Version ' + esc(c.v) + ' · ' + esc(c.date) + '</h4><ul>' + c.items.map(i => '<li>' + esc(i) + '</li>').join('') + '</ul>').join('');
 /* ---------- PWA: service worker + install button ---------- */
 (function pwa() {
   const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -2699,6 +2735,7 @@ function buildSeats(list){
   const g=new T.Object3D();g.position.set(x,0,z);g.rotation.order='YXZ';g.rotation.set(me?-.9:.52,rot,0);g.scale.setScalar(me?YS:sc2);g.updateMatrixWorld(true);
   const l=document.createElement('div');l.className='lab';const t=document.createElement('span');l.appendChild(t);const bk=document.createElement('div');bk.className='bk';
   const h={k:key,pid:p.id,name:p.name,base:{x,z},cards:[],g,l,t,bk,txt:'',btxt:'',lift:0,gaps:[],gs:[],ne:0,rot,set:{cards:[],tab:true},setN:0,lp:Math.abs(ox)>.45?new T.Vector3(x-ox*.1,(me?.6:1.9*sc2+.5),z-oz*.1):new T.Vector3(x+ox*1.5,.6,z+oz*1.5)};
+  if(me){l.classList.add('you');l.onclick=()=>{countsUntil=performance.now()+1500}}
   if(!me){l.onclick=()=>cb.onSeat(p.id);if(cb.isHost()){const kb=document.createElement('button');kb.className='kick';kb.textContent='✖';kb.onclick=e=>{e.stopPropagation();cb.onKick(p.id)};l.appendChild(kb)}}
   $('stage').appendChild(l);$('stage').appendChild(bk);hands[key]=h;byPid[p.id]=h});
  you=hands.you;opps=list.slice(1).map(p=>byPid[p.id]);
@@ -2717,6 +2754,7 @@ function syncSeats(st){
  if(sig!==seatSig){seatSig=sig;buildSeats(ordered)}}
 // layout: cards keep their layer; gaps open where cards leave/arrive
 const m4=new T.Matrix4(),loc=new T.Matrix4(),v=new T.Vector3(),q=new T.Quaternion(),q2=new T.Quaternion(),one=new T.Vector3(1,1,1),Z=new T.Vector3(0,0,1),X=new T.Vector3(1,0,0),Y=new T.Vector3(0,1,0);
+let countsUntil=0;
 const tp=new T.Vector3(),tq=new T.Quaternion(),ts=new T.Vector3(),cmp=(a,b)=>a.r-b.r||a.s-b.s,SL=1.66,SLI=1.66,moving=[];
 function prep(h){let t=0;h.gs=h.gaps.map(g=>{t+=g.w;return{g,at:h.cards.filter(x=>cmp(x,g.c)<0).length}});h.ne=h.cards.length+t}
 const uI=(h,j)=>{let u=j;for(const o of h.gs)if(o.at<=j)u+=o.g.w;return u};
@@ -2759,7 +2797,7 @@ function tick(dt){if(!you)return;const a=1-Math.exp(-dt*12);if(needFrame){needFr
  for(const k in hands){const h=hands[k],m=meta[h.pid];if(!m)continue;const me=h===you;
   v.copy(h.lp).project(cam);h.l.style.left=(v.x*.5+.5)*innerWidth+'px';h.l.style.top=(-v.y*.5+.5)*innerHeight+'px';
   (me?v.set(h.lp.x+Math.cos(h.rot)*1.9,.6,h.lp.z-Math.sin(h.rot)*1.9):v.set(h.g.position.x-Math.sin(h.rot)*1,.3,h.g.position.z-Math.cos(h.rot)*1)).project(cam);h.bk.style.left=(v.x*.5+.5)*innerWidth+'px';h.bk.style.top=(-v.y*.5+.5)*innerHeight+'px';
-  const txt=(m.host?'👑 ':'')+(me?'You':m.name)+(m.connected?'':' · offline')+(m.out?' · out':'');if(txt!==h.txt){h.txt=txt;h.t.textContent=txt}
+  const showN=performance.now()<countsUntil,txt=showN?(m.host?'👑 ':'')+(me?'You':m.name)+' · '+(m.cardCount??'?')+(m.cardCount===1?' card':' cards'):(m.host?'👑 ':'')+(me?'You':m.name)+(m.connected?'':' · offline')+(m.out?' · out':'');if(txt!==h.txt){h.txt=txt;h.t.textContent=txt}
   const bt='🃏 '+(stackRanks?(m.books.length?m.books.join(' '):'–'):m.books.length);if(bt!==h.btxt){h.btxt=bt;h.bk.textContent=bt}
   h.bk.classList.toggle('zero',!m.books.length);
   h.l.classList.toggle('turn',cur.phase==='playing'&&cur.turnId===h.pid);h.l.classList.toggle('pick',tgtPid===h.pid);h.l.classList.toggle('off',!m.connected);h.l.classList.toggle('out',!!m.out);h.l.classList.toggle('clk',!me&&m.cardCount>0)}
@@ -2875,22 +2913,23 @@ return{hold,ready,whenHalf:f=>{halfCbs.push(f)},whenReady:f=>{readyCbs.push(f)},
 
 
 /* ---------- the host's own saved copy: resume hosting after an accidental refresh or crash ---------- */
-(function hostResume() {
+function resumeHosting() {
   const hs = readHostSave(); if (!hs) return;
-  const nm = (hs.snap.players.find(q => q.id === 0) || {}).name || 'you';
+  const s = hs.snap, nm = (s.players.find(q => q.id === 0) || {}).name || 'Host'; let done = false, pr = null, timer = null;
+  const go = fn => { if (done) return; done = true; clearTimeout(timer); try { pr && pr.destroy(); } catch (e) {} fn(); };
+  const resume = () => { myName = nm; $('inName').value = myName; isHost = true; hostGen = s.gen; $('btnCreate').disabled = $('btnJoin').disabled = true; setStatus('Resuming your room…'); tryCreatePeer(0, { snap: s, seat: 0, code: s.code, gen: s.gen, name: nm, resume: true }); };
+  setStatus('Checking that nobody else took over…');
+  timer = setTimeout(() => go(resume), 9000);
+  pr = new Peer(undefined, PEER_OPTS);
+  pr.on('error', () => go(resume));                  // nobody is hosting at the next address (or the check failed): carry on
+  pr.on('open', () => { const c = pr.connect(peerIdFor(s.code, s.gen + 1)); c.on('open', () => go(() => { myName = nm; $('inName').value = myName; setStatus('Someone else is hosting now. Joining them…'); joinRoom(s.code, '', false, s.gen + 1); })); });
+}
+(function hostResumeButton() {
+  const hs = readHostSave(); if (!hs) return;
   $('resumeBox').classList.remove('hidden');
   $('btnResume').textContent = '↩️ Resume hosting room ' + hs.snap.code + (hs.snap.G.phase === 'playing' ? ' (game in progress)' : ' (lobby)');
   $('btnResumeDrop').onclick = () => { try { localStorage.removeItem('gf_hostsave'); } catch (e) {} $('resumeBox').classList.add('hidden'); };
-  $('btnResume').onclick = () => {
-    const s = hs.snap; let done = false, pr = null, timer = null;
-    const go = fn => { if (done) return; done = true; clearTimeout(timer); try { pr && pr.destroy(); } catch (e) {} fn(); };
-    const resume = () => { myName = nm; $('inName').value = myName; isHost = true; hostGen = s.gen; $('btnCreate').disabled = $('btnJoin').disabled = true; setStatus('Resuming your room…'); tryCreatePeer(0, { snap: s, seat: 0, code: s.code, gen: s.gen, name: nm, resume: true }); };
-    setStatus('Checking that nobody else took over…');
-    timer = setTimeout(() => go(resume), 9000);
-    pr = new Peer(PEER_OPTS);
-    pr.on('error', () => go(resume));                  // nobody is hosting at the next address (or the check failed): carry on
-    pr.on('open', () => { const c = pr.connect(peerIdFor(s.code, s.gen + 1)); c.on('open', () => go(() => { myName = nm; $('inName').value = myName; setStatus('Someone else is hosting now. Joining them…'); joinRoom(s.code, '', false, s.gen + 1); })); });
-  };
+  $('btnResume').onclick = resumeHosting;
 })();
 /* ---------- start-up: carry on as the new host, or follow the new host ---------- */
 (function bootFromStorage() {
