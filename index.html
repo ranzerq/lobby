@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@500;600;700;800;900&family=Fira+Sans:wght@700&display=swap">
 <meta property="og:type" content="website"><meta property="og:site_name" content="Go Fish Online"><meta property="og:title" content="Go Fish Online">
-<meta property="og:url" content="https://gofishex.github.io/lobby/">
+<meta property="og:url" content="https://ranzerq.github.io/lobby/">
 <meta property="og:image" content="https://file.garden/auxypIh_GSVvs_VS/New%20Project%20(15).png"><meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%230f4d33'/%3E%3Ctext x='50' y='70' font-size='62' text-anchor='middle'%3E🐟%3C/text%3E%3C/svg%3E">
 </head>
@@ -317,7 +317,7 @@
   #btnAsk { grid-column: 1 / -1; }
   #cntRow { display: flex; gap: 6px; } .cb { min-width: 46px; background: var(--btn2); border: 2px solid transparent; }
   html, body { overscroll-behavior: none; }
-  .fab #fabLb { display: none; } body.ingame .fab #fabLb { display: inline-block; }
+  body.ingame .fab .lbtxt { display: none; }
   .lab.you { pointer-events: auto; cursor: pointer; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   .chip { border-radius: 999px; padding: 8px 14px; min-height: 0; font-size: .9rem; font-weight: 700; background: rgba(255,255,255,.08); border: 1px solid var(--panel-border); color: inherit; }
@@ -507,7 +507,6 @@
     <div class="row" style="margin-top:16px">
       <button id="btnStart">Start Game</button>
     </div>
-    <button id="btnLbLobby" class="secondary" style="width:100%;margin-top:10px;min-height:52px;font-size:1.05rem">🏆 Leaderboard</button>
     <div id="lobbyHint" class="muted" style="margin-top:8px"></div>
     <details class="changelog"><summary>📜 What’s new</summary><div id="changelogBody"></div></details>
     <div class="ver">Version <span class="vtxt"></span></div>
@@ -530,6 +529,7 @@
     <div class="lbcard">
       <div class="lbtitle" id="overTitle"></div>
       <div class="lbsub" id="overDetail"></div>
+      <div class="lbsub" id="overNemesis"></div>
       <div class="podium" id="podium"></div>
       <div id="lbList"></div>
       <div class="lbme" id="lbMe"></div>
@@ -548,7 +548,7 @@
   </div>
 </div>
 
-<div class="fab"><button id="fabLb" title="Leaderboard">🏆</button><button id="fabMus" title="Pause / play music (just for you)">⏸</button><button id="fabChat" title="Chat">💬<span id="unread" class="hidden">0</span></button><button id="fabSet" title="Settings">⚙️</button></div>
+<div class="fab"><button id="fabLb" title="Leaderboard">🏆<span class="lbtxt"> Leaderboard</span></button><button id="fabMus" title="Pause / play music (just for you)">⏸</button><button id="fabChat" title="Chat">💬<span id="unread" class="hidden">0</span></button><button id="fabSet" title="Settings">⚙️</button></div>
 <div id="drawer" class="drawer hidden">
   <div id="paneChat"><div id="chatLog"></div><div class="row"><input id="chatIn" maxlength="200" placeholder="Message…" autocomplete="off"><button id="chatSend">Send</button></div></div>
   <div id="paneSet" class="hidden">
@@ -584,9 +584,9 @@
 /* ==================================================================
    1. CONSTANTS & SMALL HELPERS
    ================================================================== */
-const VERSION = '5.0';                                // bump on every release: old cached pages get a clear 'refresh' message
+const VERSION = '5.2';                                // bump on every release: old cached pages get a clear 'refresh' message
 /** Address of your leaderboard server (what `tailscale funnel` printed), e.g. 'https://yourlaptop.tailxxxx.ts.net'. Leave '' to switch the leaderboard off. */
-const LB_URL = '';
+const LB_URL = 'https://qasim-pc.tail2ba48e.ts.net';
 const PEER_OPTS = {};                              // TURN slot (off): { config: { iceServers: [ {urls:'stun:stun.l.google.com:19302'}, /* {urls:'turn:...',username:'',credential:''} */ ] } }
 const PEER_PREFIX = 'exactgofish-';                 // makes our room IDs unlikely to collide on the public broker
 const CODE_CHARS  = 'ABCDEFGHJKMNPQRSTUVWXYZ';           // letters only, no confusing I/L/O (23^5 codes)
@@ -767,7 +767,9 @@ function buildResult(stalled) {
     ts: Date.now(), dur: Date.now() - (G.startedAt || Date.now()), stalled: !!stalled, dbg: !!hostIgnorePid,
     players: G.players.map(p => ({ id: p.id, name: p.name, books: p.books.length, asks: p.stats.asks, hits: p.stats.hits, best: p.stats.best, lucky: p.stats.lucky, bstreak: p.stats.bstreak, counts: !!(p.connected || p.hadZero) })),
     winners: G.winners.slice(),
-    pairs: Object.keys(G.pairs || {}).map(k => { const [a, b] = k.split('>'); return [Number(a), Number(b), G.pairs[k].n, G.pairs[k].c]; })
+    pairs: Object.keys(G.pairs || {}).map(k => { const [a, b] = k.split('>').map(Number); return [a, b, G.pairs[k].n, G.pairs[k].c]; })
+      .filter(q => G.players.some(x => x.id === q[0]))                                  // pulls BY someone who is gone are left out
+      .map(q => [q[0], G.players.some(x => x.id === q[1]) ? q[1] : 100, q[2], q[3]])   // pulls FROM someone who is gone count under the placeholder id 100
   };
 }
 /** The game ends when all 13 books exist, or when 1 (or 0) players still hold cards: a lone player has nobody to ask, and the draw pile is simply ignored. */
@@ -2011,6 +2013,16 @@ function renderOver(s) {
   rows.forEach((r, i) => { r.rank = i + 1; });                     // always 1st, 2nd, 3rd … never shared
   const win = [rows[0]], total = rows.reduce((t, r) => t + r.b, 0), tiedOnStacks = rows.length > 1 && rows[1].b === rows[0].b;
   $('overTitle').textContent = '🏆 ' + win[0].p.name + ' wins!';
+  (() => {
+    const pr = (s.result && s.result.pairs) || [], nm = id => (s.players.find(x => x.id === id) || {}).name;
+    const robbed = {}, thief = {};
+    pr.forEach(q => { if (q[1] === s.you.id && nm(q[0])) robbed[q[0]] = (robbed[q[0]] || 0) + q[2]; if (nm(q[0])) thief[q[0]] = (thief[q[0]] || 0) + q[2]; });
+    const top = o => Object.keys(o).map(k => [Number(k), o[k]]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
+    const mine = top(robbed), all = top(thief), lines = [];
+    if (mine) lines.push('🫳 You were robbed most by ' + nm(mine[0]) + ' (' + mine[1] + (mine[1] === 1 ? ' pull' : ' pulls') + ')');
+    if (all && (!mine || all[0] !== mine[0])) lines.push('🦹 Biggest thief: ' + nm(all[0]) + ' (' + all[1] + (all[1] === 1 ? ' pull' : ' pulls') + ')');
+    $('overNemesis').textContent = lines.join('   ·   ');
+  })();
   $('overDetail').textContent = 'Winning score: ' + win[0].b + ' stack' + (win[0].b === 1 ? '' : 's') + (tiedOnStacks ? ' · decided on pulls' : '') + (total < 13 ? ' · the game ended early, nobody could make a move' : '');
   loadH2C().catch(() => {});                       // get the screenshot tool ready while people look at the standings
   overData = { title: '🏆 ' + win[0].p.name + ' wins!', sub: 'Final standings · ' + fmtElapsed(clockInfo.ms), rows: rows.map(r => ({ rank: r.rank, name: r.p.name, val: r.b + ' stack' + (r.b === 1 ? '' : 's') + ' · ' + r.st.hits + '/' + r.st.asks + ' pulls' })) };
@@ -2179,9 +2191,15 @@ function unlockAsk() { asking = false; if (lastState) refreshForm(lastState); }
 /* ==================================================================
    UI EVENT WIRING
    ================================================================== */
-$('btnCreate').onclick = createRoom;
-$('btnJoin').onclick   = () => joinRoom();
-$('inRoom').addEventListener('keydown', e => { if (e.key === 'Enter') joinRoom(); });
+/** Nobody can start or join a game without typing a name first. */
+function needName() {
+  if ($('inName').value.trim()) return true;
+  setStatus('Type your name first.', true); try { $('inName').focus(); } catch (e) {}
+  return false;
+}
+$('btnCreate').onclick = () => { if (needName()) createRoom(); };
+$('btnJoin').onclick   = () => { if (needName()) joinRoom(); };
+$('inRoom').addEventListener('keydown', e => { if (e.key === 'Enter' && needName()) joinRoom(); });
 $('btnStart').onclick  = startGame;
 $('btnAgain').onclick  = resetToLobby;
 $('btnCopy').onclick   = () => {
@@ -2303,7 +2321,7 @@ async function openLeaderboard() {
   catch (e) { $('lbBody').innerHTML = '<p class="muted">The leaderboard couldn’t be loaded. The line below says why. Your games are kept and will be sent when it’s back.</p>'; }
 }
 $('lbSrvSave').onclick = () => { const v = cleanLb($('lbSrvIn').value); setLS('gf_lb', v); flushReports(); openLeaderboard(); };
-$('btnLb').onclick = $('btnLbLobby').onclick = $('fabLb').onclick = openLeaderboard;
+$('btnLb').onclick = $('fabLb').onclick = openLeaderboard;
 /** A picture of the tab you are looking at. */
 function boardCanvas(title, sub, rows, foot) {
   const W = 1080, rowH = 70, head = 240, bot = 100, H = head + Math.max(rows.length, 1) * rowH + bot, F = '"Fira Sans", Inter, system-ui, sans-serif';
@@ -2434,6 +2452,15 @@ $('btnHandOver').onclick = () => {
 };
 /** One entry per update, newest first. */
 const CHANGELOG = [
+  { v: '5.2', date: '6 Dec 2026', items: [
+    'The standings now show who robbed you most that game and who the biggest thief was (totals only).'
+  ] },
+  { v: '5.1', date: '6 Dec 2026', items: [
+    'You must type a name before you can create or join a room.',
+    'The Leaderboard button now sits with the other corner buttons on every screen (full name outside the game, just the trophy in the game).',
+    'Kicking a player no longer makes the finished game get refused by the leaderboard server.',
+    'The game address and server address are set for your own pages.'
+  ] },
   { v: '5.0', date: '5 Dec 2026', items: [
     'The standings picture (Copy / Save image) is now a photo of the real standings screen, so it looks exactly like it.',
     'A player who is out of the game (no cards, empty pile) never gets a turn or a “waiting for…” countdown any more, even after disconnecting and reconnecting.'
