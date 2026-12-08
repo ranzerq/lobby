@@ -417,7 +417,7 @@
   #overBanner { position: fixed; inset: 0; z-index: 400; display: flex; align-items: center; justify-content: center; padding: 10px; margin: 0; border: 0; background: color-mix(in srgb, color-mix(in srgb, var(--felt-dark) 35%, #000) 82%, transparent); backdrop-filter: blur(6px); }
   #overBanner.hidden { display: none; }
   .lbcard { position: relative; width: min(94vw, 560px); max-height: 94vh; overflow: auto; text-align: center; padding: 18px 16px; border: 2px solid var(--gold); border-radius: 20px;
-    background: linear-gradient(180deg, color-mix(in srgb, var(--panel) 96%, #000), color-mix(in srgb, var(--felt-dark) 96%, #000)); box-shadow: 0 20px 60px rgba(0,0,0,.8), 0 0 40px rgba(255,213,74,.18); }
+    background: linear-gradient(180deg, var(--panel), var(--felt-dark)); box-shadow: 0 20px 60px rgba(0,0,0,.8), 0 0 40px rgba(255,213,74,.18); }
   .lbtitle { font-size: clamp(22px, 5vw, 32px); font-weight: 900; color: var(--gold); text-shadow: 0 2px 14px rgba(255,213,74,.5); }
   .lbsub { color: var(--muted); font-size: .88rem; margin: 4px 0 12px; }
   .podium { display: flex; justify-content: center; align-items: flex-end; gap: 10px; margin: 6px 0 14px; }
@@ -584,7 +584,7 @@
 /* ==================================================================
    1. CONSTANTS & SMALL HELPERS
    ================================================================== */
-const VERSION = '5.2';                                // bump on every release: old cached pages get a clear 'refresh' message
+const VERSION = '5.4';                                // bump on every release: old cached pages get a clear 'refresh' message
 /** Address of your leaderboard server (what `tailscale funnel` printed), e.g. 'https://yourlaptop.tailxxxx.ts.net'. Leave '' to switch the leaderboard off. */
 const LB_URL = 'https://qasim-pc.tail2ba48e.ts.net';
 const PEER_OPTS = {};                              // TURN slot (off): { config: { iceServers: [ {urls:'stun:stun.l.google.com:19302'}, /* {urls:'turn:...',username:'',credential:''} */ ] } }
@@ -2355,15 +2355,24 @@ function loadH2C() {
     document.head.appendChild(sc);
   }));
 }
+const MODERN_COLOR = /color\([^)]*\)|oklch\([^)]*\)|oklab\([^)]*\)|lab\([^)]*\)|lch\([^)]*\)/g;
+function normColor(v) { try { const cx = normColor.cx || (normColor.cx = document.createElement('canvas').getContext('2d')); cx.fillStyle = '#000'; cx.fillStyle = v; return cx.fillStyle; } catch (e) { return '#000'; } }
+function sanitizeColors(root, win) {       // html2canvas cannot read color(srgb …), oklch(…) and friends: turn them into plain rgb()
+  const props = ['backgroundColor', 'backgroundImage', 'borderTopColor', 'borderRightColor', 'borderBottomColor', 'borderLeftColor', 'color', 'boxShadow', 'textShadow', 'outlineColor', 'textDecorationColor'];
+  [root, ...root.querySelectorAll('*')].forEach(el => {
+    const cs = win.getComputedStyle(el);
+    props.forEach(p => { const v = cs[p]; if (v && v.search(MODERN_COLOR) >= 0) el.style.setProperty(p.replace(/[A-Z]/g, m => '-' + m.toLowerCase()), v.replace(MODERN_COLOR, normColor), 'important'); });
+  });
+}
 async function standingsCanvas() {
   const h2c = await loadH2C(), card = document.querySelector('#overBanner .lbcard');
   if (!card) throw new Error('no standings on screen');
   return h2c(card, { scale: 2, backgroundColor: null, useCORS: true, logging: false, onclone: doc => {
-    const c = doc.querySelector('#overBanner .lbcard'); c.style.maxHeight = 'none'; c.style.overflow = 'visible';
+    const c = doc.querySelector('#overBanner .lbcard'); c.style.maxHeight = 'none'; c.style.overflow = 'visible'; sanitizeColors(c, doc.defaultView);
     c.querySelectorAll('.row').forEach(r => { r.style.display = 'none'; });                          // the buttons are not part of the picture
   } });
 }
-const standingsPicture = async () => { try { return await standingsCanvas(); } catch (e) { toast('Used a simple layout: the screenshot tool could not load.'); return overCanvas(); } };
+const standingsPicture = async () => { try { return await standingsCanvas(); } catch (e) { console.error('standings picture failed:', e); toast('Used a simple layout (' + String((e && e.message) || e).slice(0, 70) + ')'); return overCanvas(); } };
 async function canvasBlob(make) { try { await document.fonts.ready; } catch (e) {} const c = await make(); return new Promise(r => c.toBlob(r, 'image/png')); }
 async function copyImage(make) {
   try {
@@ -2452,6 +2461,13 @@ $('btnHandOver').onclick = () => {
 };
 /** One entry per update, newest first. */
 const CHANGELOG = [
+  { v: '5.4', date: '6 Dec 2026', items: [
+    'Opponent card size (touch devices) now scales the whole fan: the cards and the spread between them grow together.',
+    'The table grows less with each extra player, so 8 players sit closer together.'
+  ] },
+  { v: '5.3', date: '6 Dec 2026', items: [
+    'Standings picture: fixed the reason it kept falling back to the simple layout (the screenshot tool could not read a colour the page used). If it still falls back, the message now says why.'
+  ] },
   { v: '5.2', date: '6 Dec 2026', items: [
     'The standings now show who robbed you most that game and who the biggest thief was (totals only).'
   ] },
@@ -2785,7 +2801,7 @@ function buildSeats(list){
  const n=list.length,old={};
  for(const k in hands){old[hands[k].pid]=hands[k];hands[k].l.remove();hands[k].bk.remove();delete hands[k]}
  for(const k in byPid)delete byPid[k];
- if(n!==tableN){tableN=n;buildTable(1+(Math.max(n,4)-4)*.09)}
+ if(n!==tableN){tableN=n;buildTable(1+(Math.max(n,4)-4)*.06)}
  NP=n;const SX=RX-.9,SZ=RZ-1,sc2=Math.min(.9,Math.max(.68,.85-(n-4)*.035));
  list.forEach((p,i)=>{const psi=i/n*Math.PI*2,x=-SX*Math.sin(psi),z=SZ*Math.cos(psi),nx=x/(SX*SX),nz=z/(SZ*SZ),nl=Math.hypot(nx,nz),ox=nx/nl,oz=nz/nl,rot=Math.atan2(ox,oz),me=i===0,key=me?'you':'p'+p.id;
   const g=new T.Object3D();g.position.set(x,0,z);g.rotation.order='YXZ';g.rotation.set(me?-.9:.52,rot,0);g.scale.setScalar(me?YS:sc2);g.updateMatrixWorld(true);
@@ -2809,7 +2825,7 @@ function syncSeats(st){
  const sig=ordered.map(p=>p.id+':'+p.name).join('|');
  if(sig!==seatSig){seatSig=sig;buildSeats(ordered)}}
 // layout: cards keep their layer; gaps open where cards leave/arrive
-const m4=new T.Matrix4(),loc=new T.Matrix4(),v=new T.Vector3(),q=new T.Quaternion(),q2=new T.Quaternion(),one=new T.Vector3(1,1,1),Z=new T.Vector3(0,0,1),X=new T.Vector3(1,0,0),Y=new T.Vector3(0,1,0);
+const m4=new T.Matrix4(),SC=new T.Matrix4(),loc=new T.Matrix4(),v=new T.Vector3(),q=new T.Quaternion(),q2=new T.Quaternion(),one=new T.Vector3(1,1,1),Z=new T.Vector3(0,0,1),X=new T.Vector3(1,0,0),Y=new T.Vector3(0,1,0);
 let countsUntil=0;
 const tp=new T.Vector3(),tq=new T.Quaternion(),ts=new T.Vector3(),cmp=(a,b)=>a.r-b.r||a.s-b.s,SL=1.66,SLI=1.66,moving=[];
 function prep(h){let t=0;h.gs=h.gaps.map(g=>{t+=g.w;return{g,at:h.cards.filter(x=>cmp(x,g.c)<0).length}});h.ne=h.cards.length+t}
@@ -2820,7 +2836,8 @@ function lay(c,u,ne,h,sl,lift){
  const op=h!==you,step=Math.min(.17,(op?1.5:youSpread)/Math.max(ne,1)),th=((ne-1)/2-u)*step;
  q.setFromAxisAngle(Z,th);if(op)q.multiply(q2.setFromAxisAngle(Y,.45*th)); // opponents: fan also curls (yaw) around their side
  loc.compose(v.set(-(R+sl)*Math.sin(th),(R+sl)*Math.cos(th)-R+0,u*(op?.042:.01)+(op?.225*R*th*th:0)),q,one);
- m4.multiplyMatrices(h.g.matrixWorld,loc);m4.decompose(tp,tq,ts);if(op&&oppScale!==1)ts.multiplyScalar(oppScale);tp.y+=lift}
+ if(op&&oppScale!==1){SC.makeScale(oppScale,oppScale,oppScale);m4.multiplyMatrices(h.g.matrixWorld,SC);m4.multiply(loc)}else m4.multiplyMatrices(h.g.matrixWorld,loc);
+ m4.decompose(tp,tq,ts);tp.y+=lift}
 const ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
 function glide(c,dt,a){const g=c.g,f=c.fly;
  if(f){f.t+=dt/f.d;const k=ease(Math.min(1,f.t));g.position.lerpVectors(f.p,tp,k);g.position.y+=Math.sin(Math.PI*k)*f.h;g.quaternion.slerpQuaternions(f.q,tq,k);g.scale.lerp(ts,k);if(f.t>=1)c.fly=null}
