@@ -317,6 +317,13 @@
   #btnAsk { grid-column: 1 / -1; }
   #cntRow { display: flex; gap: 6px; } .cb { min-width: 46px; background: var(--btn2); border: 2px solid transparent; }
   html, body { overscroll-behavior: none; }
+  #turnGlow { position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0; transition: opacity .7s ease; mix-blend-mode: screen;
+    background: radial-gradient(ellipse 62% 50% at 50% 58%, rgba(255,196,100,.22), rgba(255,160,60,.09) 46%, rgba(255,140,40,0) 74%); }
+  body.myturn #turnGlow { opacity: 1; animation: glowBreath 3.2s ease-in-out infinite; }
+  #turnGlow.burst { animation: glowBurst .9s ease-out; }
+  @keyframes glowBreath { 0%, 100% { opacity: .6; } 50% { opacity: 1; } }
+  @keyframes glowBurst { 0% { opacity: 0; } 25% { opacity: 1; filter: brightness(1.7); } 100% { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { body.myturn #turnGlow { animation: none; opacity: .8; } }
   body.ingame .fab .lbtxt { display: none; }
   .lab.you { pointer-events: auto; cursor: pointer; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
@@ -515,7 +522,7 @@
 
 <!-- ================= GAME SCREEN (3D table) ================= -->
 <div id="screen-game" class="hidden">
-  <div id="stage"></div>
+  <div id="stage"><div id="turnGlow"></div></div>
   <div id="tbar" class="hidden"><i></i></div>
   <div class="topbar"><button id="roomTag" title="Tap to copy the room code"></button></div>
   <div class="board hidden" id="board"><div class="ab-ask" id="abAsk"></div><div class="ab-outcome" id="abOutcome"></div></div>
@@ -557,7 +564,7 @@
     <label class="small" for="vol">Music volume</label><input id="vol" type="range" min="0" max="100" value="25">
     <label class="small" for="sfxVol">Sound effects volume</label><input id="sfxVol" type="range" min="0" max="100" value="70">
     <button id="btnLb" class="secondary" style="width:100%">🏆 Leaderboard</button>
-    <div class="chips col"><button class="chip" id="chShadow"></button><button class="chip" id="chStacks"></button><button class="chip hidden" id="chOpp"></button><button class="chip hostchip hidden" id="chMid"></button><button class="chip hostchip hidden" id="chPid"></button></div>
+    <div class="chips col"><button class="chip" id="chShadow"></button><button class="chip" id="chBg"></button><button class="chip" id="chStacks"></button><button class="chip" id="chMine"></button><button class="chip hidden" id="chOpp"></button><button class="chip hostchip hidden" id="chFilter"></button><button class="chip hostchip hidden" id="chMid"></button><button class="chip hostchip hidden" id="chPid"></button></div>
     <input id="stackRanksChk" type="checkbox" class="hidden">
     <button id="btnInstall" class="secondary hidden" style="width:100%">📲 Install as an app</button>
     <div id="iosHint" class="small muted hidden">To install on an iPhone or iPad: tap Share, then “Add to Home Screen”.</div>
@@ -584,7 +591,7 @@
 /* ==================================================================
    1. CONSTANTS & SMALL HELPERS
    ================================================================== */
-const VERSION = '5.4';                                // bump on every release: old cached pages get a clear 'refresh' message
+const VERSION = '5.6';                                // bump on every release: old cached pages get a clear 'refresh' message
 /** Address of your leaderboard server (what `tailscale funnel` printed), e.g. 'https://yourlaptop.tailxxxx.ts.net'. Leave '' to switch the leaderboard off. */
 const LB_URL = 'https://qasim-pc.tail2ba48e.ts.net';
 const PEER_OPTS = {};                              // TURN slot (off): { config: { iceServers: [ {urls:'stun:stun.l.google.com:19302'}, /* {urls:'turn:...',username:'',credential:''} */ ] } }
@@ -687,8 +694,25 @@ function newPlayer(id, name, conn) {
   const token = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
   return { id, name, conn, token, hand: [], books: [], connected: true, note: '', grace: false, graceEnd: 0, stash: [], chat: [], mute: 0, stats: freshStats(), priv: { hon: 0, blf: 0 }, hadZero: false };
 }
+/** Names: no control, invisible or text-direction characters, one space at a time, 16 characters at most. */
+function cleanName(raw) {
+  return String(raw || '').normalize('NFKC').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '').replace(/\s+/g, ' ').trim().slice(0, 16);
+}
+/** A short language filter. Add your own words to EXTRA_BLOCKED. Words are matched as whole words, with common look-alike characters (0 1 3 4 5 7 @ $) read as letters. */
+const LEET = { '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '@': 'a', '$': 's' };
+const BAD_EXACT = new Set(['dick', 'cock', 'pussy', 'tits', 'twat', 'wank']), BAD_STEM = ['fuck', 'shit', 'bitch', 'cunt', 'bastard', 'asshole', 'whore', 'slut', 'piss', 'wanker'], EXTRA_BLOCKED = [];
+const WORD_RE = /[\p{L}\p{N}@$]+/gu;
+const one = x => x.replace(/(.)\1+/g, '$1');                               // "fuuuck" -> "fuck"
+function badToken(w) {
+  w = w.toLowerCase().replace(/[013457@$]/g, c => LEET[c]); const w2 = w.replace(/(.)\1{2,}/g, '$1$1'), w1 = one(w);
+  return [w, w2].some(v => BAD_EXACT.has(v) || EXTRA_BLOCKED.includes(v) || BAD_STEM.some(x => v.includes(x)) || EXTRA_BLOCKED.some(x => x.length > 4 && v.includes(x)))
+    || BAD_EXACT.has(w1) || BAD_STEM.some(x => x === one(x) && w1.includes(x));   // stretched-out words, but only for stems without double letters
+}
+const hasBad = t => (String(t).match(WORD_RE) || []).some(badToken);
+const maskBad = t => String(t).replace(WORD_RE, w => badToken(w) ? '*'.repeat(w.length) : w);
 function uniqueName(raw) {
-  const base = (String(raw || '').trim().slice(0, 16)) || 'Player';
+  let base = cleanName(raw) || 'Player';
+  if (/^(system|server|admin)$/i.test(base) || (hostFilter && hasBad(base))) base = 'Player';
   let name = base, i = 2;
   while (G.players.some(p => p.name.toLowerCase() === name.toLowerCase())) name = base + ' (' + (i++) + ')';
   return name;
@@ -977,10 +1001,15 @@ function tryCreatePeer(attempt, boot) {
 }
 
 /** A new guest connection arrived. */
+const pendingConns = new Set();
 function onGuestConnection(conn) {
-  conn.on('data', msg => onHostData(conn, msg));
-  conn.on('close', () => onGuestGone(conn));
-  conn.on('error', () => onGuestGone(conn));
+  if (pendingConns.size >= 12) { try { conn.close(); } catch (e) {} conn.on('open', () => { try { conn.close(); } catch (e) {} }); return; }    // too many strangers waiting: refuse the rest
+  pendingConns.add(conn);
+  const drop = setTimeout(() => { if (conn._pid === undefined) { try { conn.close(); } catch (e) {} } pendingConns.delete(conn); }, 10000);   // never sent a join: hang up
+  const done = () => { pendingConns.delete(conn); clearTimeout(drop); };
+  conn.on('data', msg => { onHostData(conn, msg); if (conn._pid !== undefined) done(); });
+  conn.on('close', () => { done(); onGuestGone(conn); });
+  conn.on('error', () => { done(); onGuestGone(conn); });
 }
 function rejectConn(conn, reason) {
   try { conn.send({ type: 'rejected', reason }); } catch (e) {}
@@ -1091,6 +1120,7 @@ function hostChat(p, text) {
     p.mute = now + 5000; p.chat = [];
     return chatTo(p, { name: 'System', sys: true, text: 'Slow down! You are muted for 5 seconds.' });
   }
+  if (hostFilter) text = maskBad(text);
   G.players.forEach(q => chatTo(q, { name: p.name, text }));
 }
 function sendChat(text) { if (isHost) hostChat(byId(0) || G.players[0], text); else if (hostConn && hostConn.open) hostConn.send({ type: 'chat', text }); }
@@ -1947,7 +1977,7 @@ function playEvent(e, done) {
       if (V) V.refill(e);
       return done();
     case 'book':                                 // a finished book replaces both lines: the pull / the ask no longer matter
-      A.reward();
+      A.reward(); pulseGlow();
       setAsk(''); setOutcome('🃏 ' + e.name + ' completed a stack of ' + bookName(e.rank) + '!', 'book');
       if (V) V.book(e);
       return idle(done);
@@ -1988,6 +2018,7 @@ function applyStatus() {
     if (key !== statusKey) {
       statusKey = key;
       el.textContent = txt; el.className = cls;
+      document.body.classList.toggle('myturn', cls === 'st-mine');
       retrigger(el, 'pop');
       clearTimeout(remT);
       if (cls === 'st-mine') {                          // your turn: chime now, and a gentle reminder if you dawdle
@@ -2079,6 +2110,7 @@ function render(st) {
   if (st.phase === 'lobby') renderLobby(st); else renderGame(st);
   everRendered = true;
   tickElapsed(); refreshChips();
+  if (st.phase !== 'playing') document.body.classList.remove('myturn');
   document.body.classList.toggle('ingame', st.phase !== 'lobby');
   turnEndAt = st.turnLeft ? Date.now() + st.turnLeft : 0;
   placeFab();
@@ -2105,7 +2137,7 @@ function renderLobby(state) {
     : 'Waiting for the host to start the game…';
 }
 
-function mkV() { return make3D({ onCard: pickRank, onSeat: pickSeat, onKick: askKick, onClear: clearPicks, isHost: () => isHost, getShadow: () => getLS('gf_shadow', 'on') }); }
+function mkV() { return make3D({ onCard: pickRank, onSeat: pickSeat, onKick: askKick, onClear: clearPicks, isHost: () => isHost, getShadow: () => getLS('gf_shadow', 'on'), getTheme: () => bgTheme }); }
 let lastPhase = 'lobby', gamesShown = 0;
 function renderGame(state) {
   show('screen-game');
@@ -2426,8 +2458,12 @@ async function adminMenu() {
 }
 /* ---------- stacks display, elapsed time, change log, host hand-over button ---------- */
 let stackRanks = getLS('gf_stackranks', '0') === '1';
-let oppScale = [1, 1.1, 1.15, 1.2].includes(Number(getLS('gf_opps', '1'))) ? Number(getLS('gf_opps', '1')) : 1;
-const OPP_STEPS = [1, 1.1, 1.15, 1.2];
+const OPP_STEPS = [1, 1.15, 1.25], MY_STEPS = [0.85, 1, 1.15, 1.3], THEMES = ['casino', 'space', 'plain'];
+let oppScale = OPP_STEPS.includes(Number(getLS('gf_opps', '1'))) ? Number(getLS('gf_opps', '1')) : 1;
+let myScale = MY_STEPS.includes(Number(getLS('gf_mys', '1'))) ? Number(getLS('gf_mys', '1')) : 1;
+let bgTheme = THEMES.includes(getLS('gf_theme', 'casino')) ? getLS('gf_theme', 'casino') : 'casino';
+let hostFilter = getLS('gf_filter', '0') === '1';
+const pct = f => f === 1 ? 'normal' : (f < 1 ? '-' : '+') + Math.round(Math.abs(f - 1) * 100) + '%';
 $('noPid').onchange = e => { hostIgnorePid = e.target.checked; };
 /** Settings buttons: a chip that reads "name: status" and flips when tapped. */
 const CHIPS = [
@@ -2435,8 +2471,14 @@ const CHIPS = [
     tap: () => { const v = getLS('gf_shadow', 'on') === 'off' ? 'on' : 'off'; setLS('gf_shadow', v); if (V) V.setShadows(v); } },
   { id: 'chStacks', text: () => 'Stacks: ' + (stackRanks ? 'ranks' : 'count'), on: () => stackRanks,
     tap: () => { stackRanks = !stackRanks; $('stackRanksChk').checked = stackRanks; setLS('gf_stackranks', stackRanks ? '1' : '0'); } },
-  { id: 'chOpp', text: () => 'Opponent cards: ' + (oppScale === 1 ? 'normal' : '+' + Math.round((oppScale - 1) * 100) + '%'), on: () => oppScale !== 1,
-    tap: () => { oppScale = OPP_STEPS[(OPP_STEPS.indexOf(oppScale) + 1) % OPP_STEPS.length]; setLS('gf_opps', String(oppScale)); } },
+  { id: 'chBg', text: () => 'Background: ' + bgTheme, on: () => bgTheme !== 'plain',
+    tap: () => { bgTheme = THEMES[(THEMES.indexOf(bgTheme) + 1) % THEMES.length]; setLS('gf_theme', bgTheme); if (V) V.setTheme(bgTheme); } },
+  { id: 'chMine', text: () => 'My cards: ' + pct(myScale), on: () => myScale !== 1,
+    tap: () => { myScale = MY_STEPS[(MY_STEPS.indexOf(myScale) + 1) % MY_STEPS.length]; setLS('gf_mys', String(myScale)); if (V) V.refit(); } },
+  { id: 'chOpp', text: () => 'Opponent cards: ' + pct(oppScale), on: () => oppScale !== 1,
+    tap: () => { oppScale = OPP_STEPS[(OPP_STEPS.indexOf(oppScale) + 1) % OPP_STEPS.length]; setLS('gf_opps', String(oppScale)); if (V) V.refit(); } },
+  { id: 'chFilter', text: () => 'Language filter: ' + (hostFilter ? 'on' : 'off'), on: () => hostFilter,
+    tap: () => { hostFilter = !hostFilter; setLS('gf_filter', hostFilter ? '1' : '0'); if (isHost && G) G.players.forEach(q => chatTo(q, { name: 'System', sys: true, text: 'The host turned the language filter ' + (hostFilter ? 'on' : 'off') + '.' })); } },
   { id: 'chMid', text: () => 'Join mid-game: ' + ($('allowMid').checked ? 'on' : 'off'), on: () => $('allowMid').checked,
     tap: () => { $('allowMid').checked = !$('allowMid').checked; if (isHost && G) { G.allowMid = $('allowMid').checked; broadcast(); } } },
   { id: 'chPid', text: () => 'Debug: ignore player id: ' + (hostIgnorePid ? 'on' : 'off'), on: () => hostIgnorePid,
@@ -2461,6 +2503,17 @@ $('btnHandOver').onclick = () => {
 };
 /** One entry per update, newest first. */
 const CHANGELOG = [
+  { v: '5.6', date: '8 Dec 2026', items: [
+    'Host setting “Language filter”: masks rude words in chat and swaps rude names for “Player”.',
+    'Names are tidied up (no hidden or text-direction characters, “System” is taken).',
+    'Strangers who connect but never join are hung up on after 10 seconds, with a cap on how many can wait.'
+  ] },
+  { v: '5.5', date: '7 Dec 2026', items: [
+    'New cozy casino room behind the table, plus a Space and the old Plain background (Settings: Background).',
+    'A warm glow around the table on your turn, and a flash when a stack is finished.',
+    'Settings: “My cards” size (-15% / normal / +15% / +30%) for everyone, and opponent cards now step through +15% and +25%.',
+    'Press “/” to open or close the chat, and on desktop drag its corner to resize it.'
+  ] },
   { v: '5.4', date: '6 Dec 2026', items: [
     'Opponent card size (touch devices) now scales the whole fan: the cards and the spread between them grow together.',
     'The table grows less with each extra player, so 8 players sit closer together.'
@@ -2516,6 +2569,69 @@ const CHANGELOG = [
   ] }
 ];
 $('changelogBody2').innerHTML = $('changelogBody').innerHTML = CHANGELOG.map(c => '<h4>Version ' + esc(c.v) + ' · ' + esc(c.date) + '</h4><ul>' + c.items.map(i => '<li>' + esc(i) + '</li>').join('') + '</ul>').join('');
+/** Paints the room behind the table. Drawn once on a canvas (cheap), used as the 3D scene's background. */
+function drawBackdrop(name, W, H) {
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const speckle = (n, a) => { for (let i = 0; i < n; i++) { g.fillStyle = 'rgba(255,255,255,' + (rnd() * a) + ')'; g.fillRect(rnd() * W, rnd() * H, 1.4, 1.4); } };
+  const vignette = k => { const v = g.createRadialGradient(W / 2, H * .55, Math.min(W, H) * .25, W / 2, H * .55, Math.max(W, H) * .78); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,' + k + ')'); g.fillStyle = v; g.fillRect(0, 0, W, H); };
+  if (name === 'space') {
+    const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#04050d'); bg.addColorStop(1, '#0c1233'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    [['120,60,200', .20], ['40,150,175', .15], ['200,70,150', .12]].forEach(n => { const x = rnd() * W, y = rnd() * H * .8, r = W * (.35 + rnd() * .25), rg = g.createRadialGradient(x, y, 0, x, y, r); rg.addColorStop(0, 'rgba(' + n[0] + ',' + n[1] + ')'); rg.addColorStop(1, 'rgba(' + n[0] + ',0)'); g.fillStyle = rg; g.fillRect(x - r, y - r, 2 * r, 2 * r); });
+    for (let i = 0; i < Math.round(W * H / 2600); i++) { const a = .25 + rnd() * .7, r = .5 + rnd() * 1.1; g.fillStyle = 'rgba(' + (rnd() < .3 ? '255,235,200' : '210,225,255') + ',' + a + ')'; g.beginPath(); g.arc(rnd() * W, rnd() * H, r, 0, 6.2832); g.fill(); }
+    for (let i = 0; i < 14; i++) { const x = rnd() * W, y = rnd() * H, r = 6 + rnd() * 12, rg = g.createRadialGradient(x, y, 0, x, y, r); rg.addColorStop(0, 'rgba(255,255,255,.9)'); rg.addColorStop(.2, 'rgba(200,220,255,.35)'); rg.addColorStop(1, 'rgba(200,220,255,0)'); g.fillStyle = rg; g.fillRect(x - r, y - r, 2 * r, 2 * r); }
+    vignette(.55); return c;
+  }
+  // cozy casino room: dark wine walls, a carpet floor, blurry warm lamps, and a pool of light where the table is
+  const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#2d0e14'); bg.addColorStop(.55, '#1d0a0e'); bg.addColorStop(.56, '#130a08'); bg.addColorStop(1, '#0a0605'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  for (let x = 0; x < W; x += W / 14) { g.fillStyle = 'rgba(255,200,140,.035)'; g.fillRect(x, 0, W / 30, H * .55); }          // wall panelling
+  g.fillStyle = 'rgba(255,190,110,.11)'; g.fillRect(0, H * .55, W, 3);                                                          // rail
+  g.save(); g.beginPath(); g.rect(0, H * .56, W, H * .44); g.clip(); g.strokeStyle = 'rgba(200,60,50,.075)'; g.lineWidth = 2;   // carpet pattern
+  const st = W / 14; for (let i = -14; i < 30; i++) { g.beginPath(); g.moveTo(i * st, H * .56); g.lineTo(i * st + W * .34, H); g.stroke(); g.beginPath(); g.moveTo(i * st + W * .34, H * .56); g.lineTo(i * st, H); g.stroke(); } g.restore();
+  for (let i = 0; i < 16; i++) { const x = rnd() * W, y = H * (.05 + rnd() * .42), r = W * (.025 + rnd() * .05), a = .10 + rnd() * .16, rg = g.createRadialGradient(x, y, 0, x, y, r);   // lamps
+    rg.addColorStop(0, 'rgba(255,205,120,' + a + ')'); rg.addColorStop(.6, 'rgba(255,170,70,' + (a * .4) + ')'); rg.addColorStop(1, 'rgba(255,150,50,0)'); g.fillStyle = rg; g.fillRect(x - r, y - r, 2 * r, 2 * r); }
+  g.save(); g.translate(W / 2, H * .56); g.scale(1, .62); const pg = g.createRadialGradient(0, 0, 0, 0, 0, W * .62);                // light pool
+  pg.addColorStop(0, 'rgba(255,205,150,.32)'); pg.addColorStop(.4, 'rgba(255,150,80,.13)'); pg.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = pg; g.fillRect(-W, -H * 2, W * 2, H * 4); g.restore();
+  speckle(Math.round(W * H / 500), .035); vignette(.62); return c;
+}
+function pulseGlow() { const g = $('turnGlow'); if (!g) return; g.classList.remove('burst'); void g.offsetWidth; g.classList.add('burst'); }
+
+/* "/" opens and closes the chat (as long as you are not typing something else) */
+document.addEventListener('keydown', e => {
+  if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || !lastState) return;
+  const t = e.target, tag = t && t.tagName, typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable);
+  if (typing && !(t.id === 'chatIn' && t.value === '')) return;                    // a slash typed anywhere else is just a slash
+  const open = !$('drawer').classList.contains('hidden') && !$('paneChat').classList.contains('hidden');
+  e.preventDefault(); openPane('chat');
+  if (open) $('chatIn').blur(); else setTimeout(() => $('chatIn').focus(), 0);
+});
+$('chatIn').addEventListener('keydown', e => { if (e.key === 'Escape') { openPane('chat'); $('chatIn').blur(); } });
+
+/* desktop only: drag the corner to resize the chat window (the size is remembered) */
+const finePointer = matchMedia('(pointer:fine)').matches;
+let chatSize = null; try { chatSize = JSON.parse(getLS('gf_chatsize', 'null')); } catch (e) {}
+const grip = document.createElement('div');
+grip.title = 'Drag to resize the chat'; grip.style.cssText = 'position:fixed;width:22px;height:22px;cursor:nesw-resize;z-index:141;display:none;touch-action:none;opacity:.75';
+grip.innerHTML = '<svg width="22" height="22" viewBox="0 0 22 22"><path d="M3 3 L19 19 M3 10 L12 19 M3 16 L8 19" stroke="#fff" stroke-width="2" stroke-linecap="round" fill="none"/></svg>';
+document.body.appendChild(grip);
+function applyChatSize() { if (!finePointer || !chatSize) return; $('drawer').style.width = Math.max(280, Math.min(chatSize.w, innerWidth - 16)) + 'px'; $('chatLog').style.height = Math.max(120, Math.min(chatSize.h, innerHeight - 220)) + 'px'; }
+function placeGrip() {
+  const d = $('drawer'), show = finePointer && !d.classList.contains('hidden') && !$('paneChat').classList.contains('hidden');
+  grip.style.display = show ? 'block' : 'none'; if (!show) return;
+  const r = d.getBoundingClientRect(); grip.style.left = (r.left + 2) + 'px'; grip.style.top = (Math.min(r.bottom, innerHeight) - 24) + 'px';
+}
+grip.addEventListener('pointerdown', e => {
+  e.preventDefault(); try { grip.setPointerCapture(e.pointerId); } catch (x) {}
+  const d = $('drawer'), w0 = d.getBoundingClientRect().width, lh = $('chatLog').getBoundingClientRect().height, x0 = e.clientX, y0 = e.clientY;
+  const mv = ev => {
+    const w = Math.max(280, Math.min(Math.min(900, innerWidth - 16), w0 + (x0 - ev.clientX))), h = Math.max(120, Math.min(innerHeight - 220, lh + (ev.clientY - y0)));
+    d.style.width = w + 'px'; $('chatLog').style.height = h + 'px'; chatSize = { w: Math.round(w), h: Math.round(h) }; placeGrip();
+  };
+  const up = () => { grip.removeEventListener('pointermove', mv); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up); if (chatSize) setLS('gf_chatsize', JSON.stringify(chatSize)); };
+  grip.addEventListener('pointermove', mv); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
+});
+applyChatSize(); addEventListener('resize', () => { applyChatSize(); placeGrip(); });
+if (window.ResizeObserver) new ResizeObserver(placeGrip).observe($('drawer'));
 /* ---------- PWA: service worker + install button ---------- */
 (function pwa() {
   const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -2553,6 +2669,7 @@ function openPane(which) {
   $('paneChat').classList.toggle('hidden', which !== 'chat');
   $('paneSet').classList.toggle('hidden', which !== 'set');
   if (which === 'chat') { $('unread').classList.add('hidden'); $('unread').textContent = '0'; $('chatLog').scrollTop = 1e9; }
+  placeGrip();
 }
 $('fabChat').onclick = () => openPane('chat');
 $('fabSet').onclick = () => openPane('set');
@@ -2761,7 +2878,7 @@ function frameCam(){
  document.documentElement.style.setProperty('--askh',(askH+ins.b)+'px');lastAh=ap.offsetHeight;
  por=h>w;
  const top=Math.max(por?104:(h<=430?48:58),ins.t+44),bot=(nar?askH+10:0)+ins.b+8,sl=8+ins.l,sr=8+ins.r;
- YS=por?Math.max(1.6,Math.min(3,3-(w-390)/378*1.4)):Math.max(1.1,Math.min(1.5,1.1+(760-h)/380*.4));   // scales smoothly with the screen
+ YS=por?Math.max(1.6,Math.min(3,3-(w-390)/378*1.4)):Math.max(1.1,Math.min(1.5,1.1+(760-h)/380*.4));YS*=myScale;   // scales smoothly with the screen, then your own size setting
  const Wmax=.84*2*RX;youSpread=Math.max(.5,Math.min(1.5,2*Math.asin(Math.min(.99,Math.max(0,(Wmax/YS-1)/(2*R))))));
 const exo=(YS-1.1)*.8;                                   // a bigger hand sits a little further out so it never covers the draw pile
  if(you){you.g.position.set(you.base.x+Math.sin(you.rot)*exo,0,you.base.z+Math.cos(you.rot)*exo);you.g.updateMatrixWorld(true);const o=.6*YS+.95;you.lp.set(you.g.position.x+Math.sin(you.rot)*o,.6,you.g.position.z+Math.cos(you.rot)*o)}
@@ -2787,7 +2904,15 @@ function applyShadow(mode){const eff=mode==='off'?'off':'simple';
  rd.shadowMap.enabled=eff!=='off';rd.shadowMap.type=T.PCFSoftShadowMap;key.castShadow=eff!=='off';key.shadow.bias=-.0009;
  sc.traverse(o=>{if(o.material)(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{m.needsUpdate=true})});rd.shadowMap.needsUpdate=true}
 applyShadow(cb.getShadow?cb.getShadow():'on');
-addEventListener('resize',fit);
+let themeTex=null,themeName='plain',themeAsp=0;
+function applyTheme(n){themeName=n;if(themeTex){themeTex.dispose();themeTex=null}
+ if(n==='plain'){sc.background=L(0x070a0f);sc.fog=new T.Fog(L(0x070a0f),30,58);return}
+ const w=1024,h=Math.max(512,Math.min(2048,Math.round(1024*innerHeight/Math.max(1,innerWidth))));themeAsp=innerHeight/Math.max(1,innerWidth);
+ themeTex=new T.CanvasTexture(drawBackdrop(n,w,h));themeTex.encoding=T.sRGBEncoding;themeTex.minFilter=T.LinearFilter;themeTex.generateMipmaps=false;
+ sc.background=themeTex;sc.fog=new T.Fog(L(n==='space'?0x070a1c:0x140a0b),30,58)}
+function themeCheck(){if(themeName!=='plain'&&Math.abs(innerHeight/Math.max(1,innerWidth)-themeAsp)>.06)applyTheme(themeName)}
+applyTheme(cb.getTheme?cb.getTheme():'casino');
+addEventListener('resize',()=>{fit();themeCheck()});
 fit();
 // ---------- seats: one per player in the room, me at the bottom, turn order runs clockwise ----------
 const deck={cards:[],deck:true,gaps:[],gs:[],ne:0};
@@ -2979,7 +3104,7 @@ const hold=ms=>{holdFrame=frameN;holdUntil=performance.now()+ms};
 const ready=()=>frameN-holdFrame>=24&&performance.now()>=holdUntil;
 const clk=new T.Clock();
 (function loop(){requestAnimationFrame(loop);const dt=Math.min(clk.getDelta(),.05);if($('screen-game').classList.contains('hidden'))return;frameN++;tick(dt);rd.render(sc,cam);if(halfCbs.length){const mv=moving.some(c=>c.mv&&c.mv.st==='fly'&&c.fly&&c.fly.t>=.5);if(mv||idle()){const l=halfCbs;halfCbs=[];l.forEach(f=>{try{f()}catch(x){console.error(x)}})}}if(readyCbs.length&&ready()){const l=readyCbs;readyCbs=[];l.forEach(f=>{try{f()}catch(x){console.error(x)}})}})();
-return{hold,ready,whenHalf:f=>{halfCbs.push(f)},whenReady:f=>{readyCbs.push(f)},snap:()=>({you:you.cards.map(c=>RK[c.r]+SU[c.s]).sort(),opp:opps.map(h=>[h.pid,h.cards.length,h.set.cards.length]),deck:deck.cards.length,sets:you.set.cards.length}),fit,syncSeats,prepare,deal,success,fish,refill,book,setShadows:applyShadow,reconcile,settle,reset,idle,
+return{refit:()=>fit(),setTheme:n=>applyTheme(n),hold,ready,whenHalf:f=>{halfCbs.push(f)},whenReady:f=>{readyCbs.push(f)},snap:()=>({you:you.cards.map(c=>RK[c.r]+SU[c.s]).sort(),opp:opps.map(h=>[h.pid,h.cards.length,h.set.cards.length]),deck:deck.cards.length,sets:you.set.cards.length}),fit,syncSeats,prepare,deal,success,fish,refill,book,setShadows:applyShadow,reconcile,settle,reset,idle,
  whenIdle:f=>{idleCbs.push(f)},setSel:r=>{sel=r?RK.indexOf(r):null},setTarget:p=>{tgtPid=p},
  shake:name=>{const h=byPid[byName[name]];if(h){h.l.classList.remove('nope');void h.l.offsetWidth;h.l.classList.add('nope')}}}
 }
