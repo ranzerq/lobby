@@ -591,7 +591,7 @@
 /* ==================================================================
    1. CONSTANTS & SMALL HELPERS
    ================================================================== */
-const VERSION = '5.6';                                // bump on every release: old cached pages get a clear 'refresh' message
+const VERSION = '5.8';                                // bump on every release: old cached pages get a clear 'refresh' message
 /** Address of your leaderboard server (what `tailscale funnel` printed), e.g. 'https://yourlaptop.tailxxxx.ts.net'. Leave '' to switch the leaderboard off. */
 const LB_URL = 'https://qasim-pc.tail2ba48e.ts.net';
 const PEER_OPTS = {};                              // TURN slot (off): { config: { iceServers: [ {urls:'stun:stun.l.google.com:19302'}, /* {urls:'turn:...',username:'',credential:''} */ ] } }
@@ -921,6 +921,7 @@ function resetToLobby() {
   if (!isHost || G.phase !== 'over') return;
   G.players = G.players.filter(p => p.connected);
   G.players.forEach(p => { p.hand = []; p.books = []; p.note = ''; p.stats = freshStats(); p.priv = { hon: 0, blf: 0 }; p.hadZero = false; });
+  clearTimeout(turnTimer); G.busy = ''; G.turnEnd = 0; G.players.forEach(p => { p.dealt = []; });
   G.deck = []; G.events = []; G.winners = []; G.result = null; G.phase = 'lobby';
   broadcast();
 }
@@ -2056,6 +2057,7 @@ function renderOver(s) {
   })();
   $('overDetail').textContent = 'Winning score: ' + win[0].b + ' stack' + (win[0].b === 1 ? '' : 's') + (tiedOnStacks ? ' · decided on pulls' : '') + (total < 13 ? ' · the game ended early, nobody could make a move' : '');
   loadH2C().catch(() => {});                       // get the screenshot tool ready while people look at the standings
+  scheduleStandingsUpload(s);
   overData = { title: '🏆 ' + win[0].p.name + ' wins!', sub: 'Final standings · ' + fmtElapsed(clockInfo.ms), rows: rows.map(r => ({ rank: r.rank, name: r.p.name, val: r.b + ' stack' + (r.b === 1 ? '' : 's') + ' · ' + r.st.hits + '/' + r.st.asks + ' pulls' })) };
   const medal = r => r === 1 ? '🥇' : r === 2 ? '🥈' : r === 3 ? '🥉' : '';
   const top = rows.slice(0, 3), order = top.length === 3 ? [top[1], top[0], top[2]] : top.length === 2 ? [top[1], top[0]] : top;
@@ -2302,6 +2304,7 @@ document.body.appendChild(lbModal);
 $('lbClose').onclick = () => lbModal.classList.add('hidden');
 lbModal.addEventListener('click', e => { if (e.target === lbModal) lbModal.classList.add('hidden'); });
 const LB_TABS = [
+  ['rate', '📈 Win rate', p => p.games >= 3 ? p.wins / p.games : -1, p => Math.round(100 * p.wins / p.games) + '% · ' + p.wins + '/' + p.games + ' games', p => p.games >= 3],
   ['wins', '🏆 Wins', p => p.wins, p => p.wins + (p.wins === 1 ? ' win' : ' wins') + ' · ' + p.games + ' games'],
   ['books', '🃏 Stacks', p => p.books, p => p.books + (p.books === 1 ? ' stack' : ' stacks')],
   ['acc', '🎯 Accuracy', p => p.accAsks >= 20 ? p.accHits / p.accAsks : -1, p => Math.round(100 * p.accHits / p.accAsks) + '% · ' + p.accHits + '/' + p.accAsks + ' honest asks', p => p.accAsks >= 20],
@@ -2309,7 +2312,7 @@ const LB_TABS = [
   ['robbed', '🫳 Robbed', p => p.pulledFrom, p => p.pulledFrom + ' times · ' + p.cardsLost + ' cards'],
   ['rivals', '⚔️ Rivals']
 ];
-let lbData = null, lbTab = 'wins';
+let lbData = null, lbTab = 'rate';
 function lbRows() {
   if (!lbData) return null;
   if (lbTab === 'rivals') return lbData.rivals.map((r, i) => ({ rank: i + 1, name: r.a + ' ⚔️ ' + r.b, val: r.total + ' pulls · ' + r.a + ' → ' + r.ab + ' · ' + r.b + ' → ' + r.ba }));
@@ -2322,7 +2325,7 @@ function drawLb() {
   const rows = lbRows(), body = $('lbBody');
   if (!rows) { body.innerHTML = '<p class="muted">Loading…</p>'; return; }
   body.innerHTML = rows.length ? rows.map(r => '<div class="lbrow"><b>' + r.rank + '</b><span class="n">' + esc(r.name) + '</span><span class="v">' + esc(r.val) + '</span></div>').join('')
-    : '<p class="muted">Nothing here yet' + (lbTab === 'acc' ? ' (needs 20 honest asks)' : lbTab === 'rivals' ? ' (a pair needs at least 3 pulls between them)' : '') + '.</p>';
+    : '<p class="muted">Nothing here yet' + (lbTab === 'acc' ? ' (needs 20 honest asks)' : lbTab === 'rate' ? ' (needs 3 games)' : lbTab === 'rivals' ? ' (a pair needs at least 3 pulls between them)' : '') + '.</p>';
 }
 function openLb(title, admin) {
   $('lbTitle').textContent = title;
@@ -2342,7 +2345,16 @@ async function testLb() {
     const r = await lbFetch('/api/ping'); if (!r.ok) throw new Error('HTTP ' + r.status);
     const j = await r.json();
     $('lbSrvSum').textContent = '🔧 Server connection · ✓';
-    st.textContent = '✓ Connected · server v' + (j.version || '?') + ' · ' + (Date.now() - t0) + ' ms · ' + (j.accounts ?? '?') + ' players · ' + (j.games ?? '?') + ' games counted';
+    const base = '✓ Connected · server v' + (j.version || '?') + ' · ' + (Date.now() - t0) + ' ms · ' + (j.accounts ?? '?') + ' players · ' + (j.games ?? '?') + ' games counted';
+    st.textContent = base + ' · checking live connection…';
+    try {
+      const t1 = Date.now();
+      await new Promise((res, rej) => {
+        const w = new WebSocket(lbUrl().replace(/^http/i, 'ws') + '/ws'), to = setTimeout(() => { try { w.close(); } catch (e) {} rej(new Error('timed out')); }, 6000);
+        w.onopen = () => w.send('ping'); w.onmessage = () => { clearTimeout(to); try { w.close(); } catch (e) {} res(); }; w.onerror = () => { clearTimeout(to); rej(new Error('refused')); };
+      });
+      st.textContent = base + ' · live connection ✓ ' + (Date.now() - t1) + ' ms';
+    } catch (e) { st.textContent = base + ' · live connection ✗ (' + e.message + ')'; }
   } catch (e) { $('lbSrvSum').textContent = '🔧 Server connection · ✗'; st.textContent = '✗ Can’t reach it (' + ((e && e.message) || e) + '). Check the address, that start.bat is running on the laptop, and that “tailscale funnel” is running.'; }
 }
 async function openLeaderboard() {
@@ -2404,7 +2416,21 @@ async function standingsCanvas() {
     c.querySelectorAll('.row').forEach(r => { r.style.display = 'none'; });                          // the buttons are not part of the picture
   } });
 }
-const standingsPicture = async () => { try { return await standingsCanvas(); } catch (e) { console.error('standings picture failed:', e); toast('Used a simple layout (' + String((e && e.message) || e).slice(0, 70) + ')'); return overCanvas(); } };
+const standingsPicture = async quiet => { try { return await standingsCanvas(); } catch (e) { console.error('standings picture failed:', e); if (!quiet) toast('Used a simple layout (' + String((e && e.message) || e).slice(0, 70) + ')'); return overCanvas(); } };
+let uploadedGid = '';
+function scheduleStandingsUpload(st) {
+  if (!isHost || !lbUrl() || !st.result || st.result.gid === uploadedGid) return;
+  const gid = uploadedGid = st.result.gid, dbg = !!st.result.dbg;
+  const send = async tries => {
+    try {
+      const blob = await canvasBlob(() => standingsPicture(true)); if (!blob) throw new Error('no image');
+      const bytes = new Uint8Array(await blob.arrayBuffer()); let bin = ''; for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+      const r = await lbFetch('/api/standings', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ v: 1, gid, pid: dbg ? tabPid() : getPid(), png: btoa(bin) }) });
+      if (!r.ok && r.status >= 500 && tries < 3) setTimeout(() => send(tries + 1), 15000);
+    } catch (e) { if (tries < 3) setTimeout(() => send(tries + 1), 15000); }
+  };
+  setTimeout(() => send(1), 2200);                    // let the standings card finish animating first
+}
 async function canvasBlob(make) { try { await document.fonts.ready; } catch (e) {} const c = await make(); return new Promise(r => c.toBlob(r, 'image/png')); }
 async function copyImage(make) {
   try {
@@ -2503,6 +2529,17 @@ $('btnHandOver').onclick = () => {
 };
 /** One entry per update, newest first. */
 const CHANGELOG = [
+  { v: '5.8', date: '10 Dec 2026', items: [
+    'Player name labels now stay fully on screen, and going back to the lobby clears every leftover timer from the old game.',
+    'The leaderboard window’s connection check also tests a live (WebSocket) connection to your server.'
+  ] },
+  { v: '5.7', date: '10 Dec 2026', items: [
+    'A spotlight (and a faint beam) now follows the fan of whoever’s turn it is, for everybody.',
+    'Stacks are packed closer with shorter fans, and a crowded block shrinks together instead of overlapping.',
+    'Fans have a width limit, and the table is packed tighter, so cards look bigger on phones held upright.',
+    'Leaderboard: Win rate is now the first board (3 games to qualify); total wins is still there.',
+    'The host sends the final standings picture to your server for the Discord bot.'
+  ] },
   { v: '5.6', date: '8 Dec 2026', items: [
     'Host setting “Language filter”: masks rude words in chat and swaps rude names for “Player”.',
     'Names are tidied up (no hidden or text-direction characters, “System” is taken).',
@@ -2739,7 +2776,7 @@ $('btnInvite').onclick = () => {
   if (ses && ses.name) $('inName').value = ses.name;
 })();
 
-/* ---------- 45s turn timer ---------- */
+/* ---------- 90s turn timer ---------- */
 const TURN_MS = 90000;
 let turnTimer = null, turnEndAt = 0;
 function armTurnTimer() {                              // host: called after every advance()
@@ -2796,6 +2833,17 @@ const key=new T.SpotLight(L(0xfff1d9),2.2,0,.98,.8,0);key.position.set(0,13.5,3)
 key.shadow.mapSize.set(2048,2048);key.shadow.camera.near=2;key.shadow.camera.far=34;key.shadow.bias=-.0004;key.shadow.radius=6;key.shadow.blurSamples=16;sc.add(key,key.target);
 const rim=new T.PointLight(L(0x5f9bff),34,0,2);rim.position.set(-10,6.5,-7);
 const warm=new T.PointLight(L(0xffb066),22,0,2);warm.position.set(9,5.5,8);sc.add(rim,warm);
+// a spotlight (plus a faint beam) that follows the fan of whoever's turn it is, for everybody
+const spot=new T.SpotLight(L(0xffe2b0),0,0,.26,.9,0),spotT=new T.Object3D(),beam=new T.Mesh(new T.CylinderGeometry(.3,2.2,11.5,40,1,true),new T.MeshBasicMaterial({color:L(0xffe9c4),transparent:true,opacity:0,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide}));
+spot.target=spotT;beam.visible=false;sc.add(spot,spotT,beam);
+let spotI=0;const spotAt=new T.Vector3(),spotV=new T.Vector3();
+function spotUpdate(dt){
+ const st=lastSt;let hh=null;
+ if(st&&st.phase==='playing'&&st.turnId!=null)for(const k in hands)if(hands[k].pid===st.turnId){hh=hands[k];break}
+ if(hh&&hh.g){hh.g.getWorldPosition(spotV);const d=Math.hypot(spotV.x,spotV.z)||1;spotV.x-=spotV.x/d*1.1;spotV.z-=spotV.z/d*1.1;spotV.y=0;if(spotI<.03)spotAt.copy(spotV);else spotAt.lerp(spotV,Math.min(1,dt*6))}
+ spotI+=((hh?1:0)-spotI)*Math.min(1,dt*(hh?4:6));
+ spot.intensity=spotI*1.5;spot.position.set(spotAt.x,11.5,spotAt.z);spotT.position.set(spotAt.x,0,spotAt.z);
+ beam.visible=spotI>.01;beam.material.opacity=spotI*.07;beam.position.set(spotAt.x,5.75,spotAt.z)}
 // table
 function woodTex(){const W=1024,H=512,c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');let sd=11;const rnd=()=>(sd=(sd*16807)%2147483647)/2147483647;
  const B=8,bh=H/B,wave=(yy,A,k1,k2,ph,wd,col)=>{g.beginPath();for(let x=0;x<=W;x+=8){const y=yy+A*Math.sin(x/W*6.2832*k1+ph)+.6*A*Math.sin(x/W*6.2832*k2+ph*2);x?g.lineTo(x,y):g.moveTo(x,y)}g.strokeStyle=col;g.lineWidth=wd;g.stroke()};
@@ -2879,7 +2927,7 @@ function frameCam(){
  por=h>w;
  const top=Math.max(por?104:(h<=430?48:58),ins.t+44),bot=(nar?askH+10:0)+ins.b+8,sl=8+ins.l,sr=8+ins.r;
  YS=por?Math.max(1.6,Math.min(3,3-(w-390)/378*1.4)):Math.max(1.1,Math.min(1.5,1.1+(760-h)/380*.4));YS*=myScale;   // scales smoothly with the screen, then your own size setting
- const Wmax=.84*2*RX;youSpread=Math.max(.5,Math.min(1.5,2*Math.asin(Math.min(.99,Math.max(0,(Wmax/YS-1)/(2*R))))));
+ const Wmax=.62*2*RX;youSpread=Math.max(.5,Math.min(1.25,2*Math.asin(Math.min(.99,Math.max(0,(Wmax/YS-1)/(2*R))))));
 const exo=(YS-1.1)*.8;                                   // a bigger hand sits a little further out so it never covers the draw pile
  if(you){you.g.position.set(you.base.x+Math.sin(you.rot)*exo,0,you.base.z+Math.cos(you.rot)*exo);you.g.updateMatrixWorld(true);const o=.6*YS+.95;you.lp.set(you.g.position.x+Math.sin(you.rot)*o,.6,you.g.position.z+Math.cos(you.rot)*o)}
  // points that must stay on screen (x,y,z, pixel padding for the HTML pills)
@@ -2921,12 +2969,12 @@ let sel=null,hov=null,hovH=null,tgtPid=null,idleCbs=[],tableKey='';
 cards.sort(()=>Math.random()-.5).forEach(c=>deck.cards.push(c));
 const key2obj={};cards.forEach(c=>{key2obj[RK[c.r]+SU[c.s]]=c});
 const live=h=>h===deck||h===you||opps.includes(h)||(you&&you.set===h)||opps.some(o=>o.set===h);
-function relayoutSets(h,m){if(!m)return;m.books.forEach((R,k)=>{const p0=(Math.random()-.5)*.25;SU.forEach((s,i)=>{const c=key2obj[R+s];if(h.set.cards.includes(c)){c.setting=true;c.tt=setTT(h,k,i,p0)}})});h.setN=m.books.length}
+function relayoutSets(h,m){if(!m)return;m.books.forEach((R,k)=>{const p0=(Math.random()-.5)*.25;SU.forEach((s,i)=>{const c=key2obj[R+s];if(h.set.cards.includes(c)){c.setting=true;c.tt=setTT(h,k,i,p0,m.books.length)}})});h.setN=m.books.length}
 function buildSeats(list){
  const n=list.length,old={};
  for(const k in hands){old[hands[k].pid]=hands[k];hands[k].l.remove();hands[k].bk.remove();delete hands[k]}
  for(const k in byPid)delete byPid[k];
- if(n!==tableN){tableN=n;buildTable(1+(Math.max(n,4)-4)*.06)}
+ if(n!==tableN){tableN=n;buildTable(.92+(Math.max(n,4)-4)*.05)}
  NP=n;const SX=RX-.9,SZ=RZ-1,sc2=Math.min(.9,Math.max(.68,.85-(n-4)*.035));
  list.forEach((p,i)=>{const psi=i/n*Math.PI*2,x=-SX*Math.sin(psi),z=SZ*Math.cos(psi),nx=x/(SX*SX),nz=z/(SZ*SZ),nl=Math.hypot(nx,nz),ox=nx/nl,oz=nz/nl,rot=Math.atan2(ox,oz),me=i===0,key=me?'you':'p'+p.id;
   const g=new T.Object3D();g.position.set(x,0,z);g.rotation.order='YXZ';g.rotation.set(me?-.9:.52,rot,0);g.scale.setScalar(me?YS:sc2);g.updateMatrixWorld(true);
@@ -2958,7 +3006,7 @@ const uI=(h,j)=>{let u=j;for(const o of h.gs)if(o.at<=j)u+=o.g.w;return u};
 const uS=(h,o)=>{let u=o.at+(o.g.w-1)/2;for(const p of h.gs)if(p!==o&&p.at<=o.at)u+=p.g.w;return u};
 function lay(c,u,ne,h,sl,lift){
  if(h.deck){tp.set(c.jx*.05,.02+u*.0075,c.jz*.05);tq.setFromAxisAngle(Y,c.jr*.25).multiply(q2.setFromAxisAngle(X,Math.PI/2));ts.set(1,1,1);return}
- const op=h!==you,step=Math.min(.17,(op?1.5:youSpread)/Math.max(ne,1)),th=((ne-1)/2-u)*step;
+ const op=h!==you,step=Math.min(.17,(op?1.15:youSpread)/Math.max(ne,1)),th=((ne-1)/2-u)*step;
  q.setFromAxisAngle(Z,th);if(op)q.multiply(q2.setFromAxisAngle(Y,.45*th)); // opponents: fan also curls (yaw) around their side
  loc.compose(v.set(-(R+sl)*Math.sin(th),(R+sl)*Math.cos(th)-R+0,u*(op?.042:.01)+(op?.225*R*th*th:0)),q,one);
  if(op&&oppScale!==1){SC.makeScale(oppScale,oppScale,oppScale);m4.multiplyMatrices(h.g.matrixWorld,SC);m4.multiply(loc)}else m4.multiplyMatrices(h.g.matrixWorld,loc);
@@ -2973,7 +3021,7 @@ function known(c){const f=c.fly,m=c.mv,pf=f&&(m||c.pf),pub=t=>t===you||(t&&t.tab
  if(pf)return pub(pf.to)?(pub(pf.from)||f.t>=.5):(pf.from===you&&f.t<.5);
  if(m)return m.st==='out'?m.from===you:pub(m.to);
  return you.cards.includes(c)||you.set.cards.includes(c)||opps.some(o=>o.set.cards.includes(c))}
-function tick(dt){if(!you)return;const a=1-Math.exp(-dt*12);if(needFrame){needFrame=false;frameCam()}if(++fcount%24===0&&Math.abs($('askp').offsetHeight-lastAh)>4)needFrame=true;const ce=1-Math.exp(-dt*5);if(Math.abs(camT.d-camC.d)+Math.abs(camT.sx-camC.sx)+Math.abs(camT.sy-camC.sy)>.02||camC.p!==camT.p){camC.d+=(camT.d-camC.d)*ce;camC.sx+=(camT.sx-camC.sx)*ce;camC.sy+=(camT.sy-camC.sy)*ce;camC.p=camT.p;place()}
+function tick(dt){if(!you)return;spotUpdate(dt);const a=1-Math.exp(-dt*12);if(needFrame){needFrame=false;frameCam()}if(++fcount%24===0&&Math.abs($('askp').offsetHeight-lastAh)>4)needFrame=true;const ce=1-Math.exp(-dt*5);if(Math.abs(camT.d-camC.d)+Math.abs(camT.sx-camC.sx)+Math.abs(camT.sy-camC.sy)>.02||camC.p!==camT.p){camC.d+=(camT.d-camC.d)*ce;camC.sx+=(camT.sx-camC.sx)*ce;camC.sy+=(camT.sy-camC.sy)*ce;camC.p=camT.p;place()}
  for(const h of [you,...opps,deck]){
   if(!h.deck)h.cards.sort(cmp);
   for(const g of h.gaps)g.w+=(g.wt-g.w)*a;
@@ -2993,7 +3041,7 @@ function tick(dt){if(!you)return;const a=1-Math.exp(-dt*12);if(needFrame){needFr
   else if(m.st==='in'&&c.sl<.02){m.to.cards.push(c);m.to.gaps=m.to.gaps.filter(g=>g!==m.g2);c.mv=null;c.pend=false;moving.splice(moving.indexOf(c),1);if(m.to===you)A.reward()}}
  for(const c of cards)c.meshes[1].visible=known(c);
  for(const k in hands){const h=hands[k],m=meta[h.pid];if(!m)continue;const me=h===you;
-  v.copy(h.lp).project(cam);h.l.style.left=(v.x*.5+.5)*innerWidth+'px';h.l.style.top=(-v.y*.5+.5)*innerHeight+'px';
+  v.copy(h.lp).project(cam);{const hw=(h.l.offsetWidth||80)/2+6;h.l.style.left=Math.max(hw,Math.min(innerWidth-hw,(v.x*.5+.5)*innerWidth))+'px'}h.l.style.top=(-v.y*.5+.5)*innerHeight+'px';
   (me?v.set(h.lp.x+Math.cos(h.rot)*1.9,.6,h.lp.z-Math.sin(h.rot)*1.9):v.set(h.g.position.x-Math.sin(h.rot)*1,.3,h.g.position.z-Math.cos(h.rot)*1)).project(cam);h.bk.style.left=(v.x*.5+.5)*innerWidth+'px';h.bk.style.top=(-v.y*.5+.5)*innerHeight+'px';
   const showN=performance.now()<countsUntil,txt=showN?(m.host?'👑 ':'')+(me?'You':m.name)+' · '+(m.cardCount??'?')+(m.cardCount===1?' card':' cards'):(m.host?'👑 ':'')+(me?'You':m.name)+(m.connected?'':' · offline')+(m.out?' · out':'');if(txt!==h.txt){h.txt=txt;h.t.textContent=txt}
   const bt='🃏 '+(stackRanks?(m.books.length?m.books.join(' '):'–'):m.books.length);if(bt!==h.btxt){h.btxt=bt;h.bk.textContent=bt}
@@ -3007,12 +3055,14 @@ function give(c,to,delay=0){c.pend=true;setTimeout(()=>{const from=owner(c);if(!
 function owner(c){return [you,...opps,deck,...[you,...opps].filter(Boolean).map(h=>h.set)].find(h=>h&&h.cards.includes(c))}
 function send(c,to,delay=0,dur=.95){c.pend=true;setTimeout(()=>{const from=owner(c);if(from)from.cards.splice(from.cards.indexOf(c),1);if(!live(to))to=deck;to.cards.push(c);c.pend=false;c.pf={from,to};
  const g=c.g;c.fly={t:0,d:dur,h:2+Math.random()*.6,p:g.position.clone(),q:g.quaternion.clone()}},delay)}
-function setTT(h,k,i,p0){const me=h.k==='you',SS=(NP<=4?.75:NP<=6?.68:.6)*(me?Math.min(1.5,1+(YS-1.1)*.3):1),r=.72*SS,cols=NP<=4?5:NP<=6?4:3,slot=k%cols,row=Math.floor(k/cols),
- sp=1.4*SS/.75,lat=(slot===0?0:(slot%2?1:-1)*Math.ceil(slot/2))*sp,dc=(me?.55+.95*YS:1.85)+row*1.2,rot=h.rot,ox=Math.sin(rot),oz=Math.cos(rot),lx=Math.cos(rot),lz=-Math.sin(rot);
- let cx=h.g.position.x-ox*dc+lx*lat+(Math.random()-.5)*.1,cz=h.g.position.z-oz*dc+lz*lat+(Math.random()-.5)*.1;
- const ex=RX-1.15,ez=RZ-1.15,qq=(cx/ex)**2+(cz/ez)**2;if(qq>1){const f=1/Math.sqrt(qq);cx*=f;cz*=f}
- const a0=rot+p0,px=cx+Math.sin(a0)*r,pz=cz+Math.cos(a0)*r,al=a0-(i-1.5)*.26+(Math.random()-.5)*.04;
- return{p:new T.Vector3(px-Math.sin(al)*r,.016+i*.012,pz-Math.cos(al)*r),q:new T.Quaternion().setFromAxisAngle(Y,al).multiply(new T.Quaternion().setFromAxisAngle(X,-Math.PI/2)),s:new T.Vector3(SS,SS,SS)}}
+function setTT(h,k,i,p0,nTot){
+ const me=h.k==='you',SS0=(NP<=4?.75:NP<=6?.68:.6)*(me?Math.min(1.5,1+(YS-1.1)*.3):1),cols=NP<=4?5:NP<=6?4:3,rot=h.rot,ox=Math.sin(rot),oz=Math.cos(rot),lx=Math.cos(rot),lz=-Math.sin(rot),ex=RX-1.15,ez=RZ-1.15;
+ const base=kk=>{const slot=kk%cols,row=Math.floor(kk/cols),lat=(slot===0?0:(slot%2?1:-1)*Math.ceil(slot/2))*1.5*SS0,dc=(me?.55+.95*YS:1.85)+row*1.55*SS0;return[h.g.position.x-ox*dc+lx*lat,h.g.position.z-oz*dc+lz*lat]};
+ let f=1;for(let kk=0,n=Math.max(nTot||0,k+1);kk<n;kk++){const[x,z]=base(kk),qq=(x/ex)**2+(z/ez)**2;if(qq>1)f=Math.min(f,1/Math.sqrt(qq))}   // too wide for the table? the WHOLE block shrinks together, so the stacks never overlap
+ const SS=SS0*f,r=.72*SS,[bx,bz]=base(k),cx=bx*f+((k*37+i*11)%7-3)*.012,cz=bz*f+((k*29+i*5)%7-3)*.012;
+ const a0=rot+p0,px=cx+Math.sin(a0)*r,pz=cz+Math.cos(a0)*r,al=a0-(i-1.5)*.16;
+ return{k,i,p0,p:new T.Vector3(px-Math.sin(al)*r,.016+i*.012,pz-Math.cos(al)*r),q:new T.Quaternion().setFromAxisAngle(Y,al).multiply(new T.Quaternion().setFromAxisAngle(X,-Math.PI/2)),s:new T.Vector3(SS,SS,SS)}}
+function retuneSets(h,n){for(const c of h.set.cards)if(c.tt&&c.tt.k!==undefined)c.tt=setTT(h,c.tt.k,c.tt.i,c.tt.p0,n)}
 /*VM-BEGIN*/
 const isStatic=c=>!c.fly&&!c.mv&&!c.pend;
 const anonC=h=>h===deck||(!!h&&h!==you&&!h.tab);
@@ -3056,13 +3106,13 @@ const refill=e=>drawCards(e,e.n||1);
 function book(e){const h=byPid[byName[e.name]];if(!h)return;const objs=SU.map(s=>key2obj[e.rank+s]);
  if(h!==you)objs.forEach(o=>bring(o,h,objs));
  const k=h.setN++,p0=(Math.random()-.5)*.25;
- objs.forEach((c,i)=>{c.setting=true;c.tt=setTT(h,k,i,p0);give(c,h.set,i*450)})}
+ retuneSets(h,k+1);objs.forEach((c,i)=>{c.setting=true;c.tt=setTT(h,k,i,p0,k+1);give(c,h.set,i*450)})}
 // ---- safety net: after the announcements finish, make the table match the host's truth exactly ----
 function reconcile(st){if(!you)return false;let moved=false;const S=(c,to,d)=>{send(c,to,d);moved=true};
  st.players.forEach(p=>{const h=byPid[p.id];if(!h)return;const want=new Set();p.books.forEach(R=>SU.forEach(s=>want.add(key2obj[R+s])));
   h.set.cards.filter(c=>!want.has(c)&&isStatic(c)).forEach((c,i)=>{c.setting=false;c.tt=null;S(c,deck,i*40)});
   p.books.forEach((R,k)=>{const objs=SU.map(s=>key2obj[R+s]);if(objs.every(c=>h.set.cards.includes(c)))return;const p0=(Math.random()-.5)*.25;
-   objs.forEach((c,i)=>{if(h.set.cards.includes(c)||!isStatic(c))return;c.setting=true;c.tt=setTT(h,k,i,p0);S(c,h.set,i*90)})});h.setN=p.books.length});
+   objs.forEach((c,i)=>{if(h.set.cards.includes(c)||!isStatic(c))return;c.setting=true;c.tt=setTT(h,k,i,p0,p.books.length);S(c,h.set,i*90)})});h.setN=p.books.length;retuneSets(h,p.books.length)});
  const wantMine=new Set(st.you.hand.map(c=>key2obj[c.rank+c.suit]));
  you.cards.filter(c=>!wantMine.has(c)&&isStatic(c)).forEach((c,i)=>S(c,deck,i*60));
  let d=0;wantMine.forEach(c=>{const o=owner(c);if(!you.cards.includes(c)&&isStatic(c)&&!(o&&o.tab))S(c,you,d+=90)});
