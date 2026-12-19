@@ -331,6 +331,9 @@
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   .chip { border-radius: 999px; padding: 8px 14px; min-height: 0; font-size: .9rem; font-weight: 700; background: rgba(255,255,255,.08); border: 1px solid var(--panel-border); color: inherit; }
   .chip.on { background: var(--accent); border-color: var(--gold); }
+  .lrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid var(--panel-border); }
+  .lrow .ln { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lrow button { min-height: 0; padding: 6px 14px; flex: none; }
   .chips.col { flex-direction: column; align-items: stretch; } .chips.col .chip { text-align: left; width: 100%; }
   .lbbtns { display: flex; gap: 6px; } #lbSrv { border-top: 1px solid var(--panel-border); padding-top: 8px; } #lbSrv summary { cursor: pointer; } #lbSrv > div { margin-top: 4px; }
   #roomTag small { display: block; font-size: .62em; font-weight: 600; letter-spacing: .06em; opacity: .8; line-height: 1.1; }
@@ -384,7 +387,8 @@
   #stage { position: absolute; inset: 0; overflow: hidden; background: #070a0f; }
   #stage canvas { display: block; width: 100%; height: 100%; touch-action: none; -webkit-user-select: none; user-select: none; }
   .lab { position: absolute; transform: translate(-50%,-50%); pointer-events: none; font-size: 12px; font-weight: 700; background: rgba(0,0,0,.58); color: #fff; padding: 3px 10px; border-radius: 99px; white-space: nowrap; z-index: 5; }
-  .lab.clk { pointer-events: auto; cursor: pointer; }
+  .lab.clk { pointer-events: auto; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
+  .chip, .cb, .lj { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
   .lab.turn { background: var(--gold); color: #2a1f00; }
   .lab.pick { outline: 2px solid var(--sky); box-shadow: 0 0 14px var(--sky); }
   .lab.off, .lab.out { opacity: .55; }
@@ -493,6 +497,12 @@
       <button id="btnJoin" class="secondary">Join Game</button>
     </div>
     <div id="setupStatus"></div>
+    <div id="lobbyBox" class="hidden" style="margin-top:14px"><label class="small">Open lobbies</label><div id="lobbyList"></div></div>
+    <div id="lanBadge" class="small muted hidden" style="margin-top:12px"></div>
+    <details id="lanBox" class="changelog" style="margin-top:14px"><summary>📶 No internet? Play on local Wi‑Fi</summary>
+      <p class="small muted" style="margin:8px 0">Everyone joins the same hotspot or Wi‑Fi. One device runs the game server and shows an address like 192.168.43.1:8787. Type it here and tap Open.</p>
+      <div class="row"><input id="inLan" placeholder="192.168.43.1:8787" autocomplete="off" inputmode="url"><button id="btnLan" class="secondary">Open</button></div>
+    </details>
     <div id="rejoinBox" class="hidden" style="margin-top:14px"><button id="btnRejoin" class="secondary" style="width:100%"></button></div>
     <div id="resumeBox" class="hidden" style="margin-top:14px"><button id="btnResume" class="secondary" style="width:100%"></button><button id="btnResumeDrop" class="secondary" style="width:100%;margin-top:6px;opacity:.7">Forget the saved game</button></div>
   </div>
@@ -566,7 +576,7 @@
     <label class="small" for="vol">Music volume</label><input id="vol" type="range" min="0" max="100" value="25">
     <label class="small" for="sfxVol">Sound effects volume</label><input id="sfxVol" type="range" min="0" max="100" value="70">
     <button id="btnLb" class="secondary" style="width:100%">🏆 Leaderboard</button>
-    <div class="chips col"><button class="chip" id="chShadow"></button><button class="chip hidden" id="chNet"></button><button class="chip" id="chBg"></button><button class="chip" id="chStacks"></button><button class="chip" id="chMine"></button><button class="chip hidden" id="chOpp"></button><button class="chip hostchip hidden" id="chFilter"></button><button class="chip hostchip hidden" id="chMid"></button><button class="chip hostchip hidden p2ponly" id="chPid"></button></div>
+    <div class="chips col"><button class="chip" id="chShadow"></button><button class="chip hidden" id="chNet"></button><button class="chip" id="chBg"></button><button class="chip" id="chStacks"></button><button class="chip" id="chMine"></button><button class="chip hidden" id="chOpp"></button><button class="chip hostchip hidden" id="chFilter"></button><button class="chip hostchip hidden" id="chMid"></button><button class="chip hostchip hidden" id="chPub"></button><button class="chip hostchip hidden p2ponly" id="chPid"></button></div>
     <input id="stackRanksChk" type="checkbox" class="hidden">
     <button id="btnInstall" class="secondary hidden" style="width:100%">📲 Install as an app</button>
     <div id="iosHint" class="small muted hidden">To install on an iPhone or iPad: tap Share, then “Add to Home Screen”.</div>
@@ -593,7 +603,7 @@
 /* ==================================================================
    1. CONSTANTS & SMALL HELPERS
    ================================================================== */
-const VERSION = '6.0';
+const VERSION = '6.1';
 /** true only inside a room that runs on the laptop server: there seat 0 is an ordinary remote player and nobody's device holds the game */
 let SERVER_ROOM = false;                                // bump on every release: old cached pages get a clear 'refresh' message
 /** Address of your leaderboard server (what `tailscale funnel` printed), e.g. 'https://yourlaptop.tailxxxx.ts.net'. Leave '' to switch the leaderboard off. */
@@ -953,7 +963,7 @@ function buildStateFor(p) {
     events: G.events,
     winners: G.winners,
     result: G.phase === 'over' ? (G.result || null) : null,
-    ownerId: SERVER_ROOM ? actingOwnerId() : 0, allowMid: G.allowMid,
+    ownerId: SERVER_ROOM ? actingOwnerId() : 0, allowMid: G.allowMid, isPublic: G.isPublic !== false,
     clock: (() => { const now = Date.now(), st = G.startedAt || now; return G.phase === 'lobby' ? { ms: now - (G.createdAt || now), run: true } : G.phase === 'over' ? { ms: (G.endedAt || now) - st, run: false } : { ms: now - st, run: true }; })(),
     you: { id: p.id, hand: p.hand, note: p.note, deal: p.dealt || [], priv: p.priv, seatPids: (p.id === 0 && !SERVER_ROOM && G.phase === 'over') ? Object.fromEntries(G.players.filter(q => q.id !== 0 && q.pid).map(q => [q.id, q.pid])) : null }
   };
@@ -980,7 +990,7 @@ function createRoom() {
 function createOnServer() {
   myName = $('inName').value.trim() || 'Player'; setStatus('Creating room…'); $('btnCreate').disabled = $('btnJoin').disabled = true;
   let done = false, w = null, to = null;
-  const fallback = why => { if (done) return; done = true; clearTimeout(to); try { w && w.close(); } catch (e) {} setStatus('The game server did not answer (' + why + '). Creating a peer-to-peer room instead…'); setTimeout(() => { $('btnCreate').disabled = $('btnJoin').disabled = false; createRoomP2P(); }, 700); };
+  const fallback = why => { if (done) return; done = true; clearTimeout(to); try { w && w.close(); } catch (e) {} if (window.GF_LOCAL) { setStatus('Could not reach the game host on this Wi‑Fi (' + why + '). Is the host’s server still running?', true); $('btnCreate').disabled = $('btnJoin').disabled = false; return; } setStatus('The game server did not answer (' + why + '). Creating a peer-to-peer room instead…'); setTimeout(() => { $('btnCreate').disabled = $('btnJoin').disabled = false; createRoomP2P(); }, 700); };
   try { w = new WebSocket(lbUrl().replace(/^http/i, 'ws') + '/play?create=1'); } catch (e) { return fallback('no connection'); }
   to = setTimeout(() => fallback('timed out'), 7000);
   w.onopen = () => w.send(JSON.stringify({ type: 'create', name: myName, v: VERSION, url: location.origin + location.pathname, pid: getPid() }));
@@ -1123,6 +1133,7 @@ function runOwnerCmd(from, c) {
     case 'again': if (G.phase === 'over') resetToLobby(); break;
     case 'kick': kickPlayer(Number(c.id)); break;
     case 'allowMid': G.allowMid = !!c.v; broadcast(); break;
+    case 'lobbyList': G.isPublic = !!c.v; broadcast(); break;
     case 'handSize': if (G.phase === 'lobby') { G.handSize = HAND_SIZE = Number(c.n) === 4 ? 4 : 5; broadcast(); } break;
     case 'filter': hostFilter = !!c.v; G.players.forEach(q => chatTo(q, { name: 'System', sys: true, text: 'The host turned the language filter ' + (hostFilter ? 'on' : 'off') + '.' })); break;
   }
@@ -1458,7 +1469,7 @@ function joinRoom(codeIn, tokIn, isRetry, genIn, viaIn) {
   });
   peer.on('error', err => {
     clearTimeout(timer);
-    if (via === 'server' && !joined && !following && (err.type === 'peer-unavailable' || err.type === 'network')) {   // not on the server (or it is down): maybe a peer-to-peer room
+    if (via === 'server' && !window.GF_LOCAL && !joined && !following && (err.type === 'peer-unavailable' || err.type === 'network')) {   // not on the server (or it is down): maybe a peer-to-peer room
       failed = true; try { peer.destroy(); } catch (e) {} joinRoom(code, tokIn, false, undefined, 'p2p'); return;
     }
     if (err.type === 'peer-unavailable') {
@@ -2154,6 +2165,8 @@ function renderOver(s) {
 }
 
 
+/** Set an element's HTML only when it really changed, so a button that is being pressed is never replaced under the finger. */
+function setHtml(el, html) { if (el._h === html) return; el._h = html; el.innerHTML = html; }
 function setStatus(msg, isErr) {
   const el = $('setupStatus'); el.textContent = msg || ''; el.className = isErr ? 'err' : '';
 }
@@ -2208,10 +2221,10 @@ function renderLobby(state) {
   $('lobbyCode').textContent = state.roomCode;
   $('lobbyCount').textContent = state.players.length;
   tgt = cnt = null;
-  $('lobbyPlayers').innerHTML = state.players.map(p =>
+  setHtml($('lobbyPlayers'), state.players.map(p =>
     '<div class="lobby-player">' + esc(p.name) + (p.id === state.hostId ? ' 👑 (host)' : '') + (p.id === state.you.id ? ' <em>(you)</em>' : '') +
     (owner() && p.id !== (state.ownerId || 0) ? ' <button class="kick" style="position:static;float:right" data-kick="' + p.id + '">Kick</button>' : '') + '</div>'
-  ).join('');
+  ).join(''));
   $('hostOnly').classList.toggle('hidden', !owner());
   document.querySelectorAll('.hsb').forEach(b => { b.classList.toggle('on', Number(b.dataset.hs) === state.handSize); b.disabled = !owner(); });
   $('btnStart').classList.toggle('hidden', !owner());
@@ -2229,7 +2242,7 @@ function renderGame(state) {
   if (state.phase === 'playing' && lastPhase !== 'playing') V.hold(gamesShown++ ? 900 : 2000);   // let the table render before the first card moves
   lastPhase = state.phase;
   asking = false;
-  $('roomTag').innerHTML = esc(state.roomCode) + '<small id="roomTime"></small>';
+  setHtml($('roomTag'), esc(state.roomCode) + '<small id="roomTime"></small>');
   $('hostOnly').classList.toggle('hidden', !owner());
   $('allowMid').checked = state.allowMid !== false;
   V.syncSeats(state);
@@ -2263,7 +2276,7 @@ function refreshForm(state) {
 function updateCountOptions() {
   const own = selR ? (handCounts[selR] || 0) : 0, max = own ? 4 - own : 0;
   if (!own) cnt = null;                                // no rank picked yet: nothing to count
-  $('cntRow').innerHTML = [1, 2, 3].map(n => '<button class="cb' + (cnt === n ? ' on' : '') + (own && n > max ? ' fake' : '') + '" data-n="' + n + '"' + (own ? '' : ' disabled') + '>' + n + '</button>').join('');
+  setHtml($('cntRow'), [1, 2, 3].map(n => '<button class="cb' + (cnt === n ? ' on' : '') + (own && n > max ? ' fake' : '') + '" data-n="' + n + '"' + (own ? '' : ' disabled') + '>' + n + '</button>').join(''));
   $('askRank').textContent = selR ? rankWord(selR) : '—';
   updateAsk();
 }
@@ -2279,8 +2292,10 @@ function updateAsk() {
     : (s.phase !== 'playing' ? 'Ask!' : (!mine ? 'Waiting for your turn' : (!selR ? 'Pick a card' : (!t ? 'Pick a player' : (!cnt ? 'Pick a count' : 'Ask!')))));
 }
 function pickRank(r) { if (asking || !handCounts[r]) return; selR = selR === r ? null : r; V.setSel(selR); updateCountOptions(); }
+let lastSeatTap = { pid: -1, t: 0 };
 function pickSeat(pid) {
   const s = lastState; if (!s || asking) return;
+  const nowT = Date.now(); if (lastSeatTap.pid === pid && nowT - lastSeatTap.t < 350) return; lastSeatTap = { pid, t: nowT };   // one finger tap can arrive twice (label + table): count it once
   const p = s.players.find(x => x.id === pid);
   if (!p || pid === s.you.id || p.cardCount < 1) return;
   tgt = tgt === pid ? null : pid; V.setTarget(tgt); updateAsk();
@@ -2343,6 +2358,31 @@ const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platfo
 /* ---------- leaderboard: results go to the laptop server, the board is read back from it ---------- */
 const cleanLb = u => { u = String(u || '').trim(); if (!u) return ''; if (!/^https?:\/\//i.test(u)) u = 'https://' + u; return u.replace(/\/api(\/.*)?$/i, '').replace(/\/+$/, ''); };   // forgiving: pasting …/api/ping works too
 const lbUrl = () => cleanLb(window.GF_LB || LB_URL || getLS('gf_lb', ''));   // leaderboard-config.js wins, so every device and browser uses the same address
+/* ---------- open lobbies on the start screen, and the local Wi-Fi door ---------- */
+let lobbyBusy = false;
+function drawLobbies(rows) {
+  const box = $('lobbyBox');
+  if (rows === null) { box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  setHtml($('lobbyList'), rows.length ? rows.map(r => '<div class="lrow"><span class="ln"><b>' + esc(r.host) + '</b>’s room · ' + r.n + '/' + r.max + '</span><button class="secondary lj" data-code="' + esc(r.code) + '">Join</button></div>').join('') : '<p class="muted small" style="margin:6px 0 0">No open lobbies right now. Create one and it shows up here.</p>');
+}
+async function pollLobbies() {
+  if (lobbyBusy || document.hidden || !lbUrl() || $('screen-setup').classList.contains('hidden')) return;
+  lobbyBusy = true;
+  try { const ac = new AbortController(), t = setTimeout(() => ac.abort(), 5000); const r = await fetch(lbUrl() + '/api/lobbies', { signal: ac.signal, cache: 'no-store' }); clearTimeout(t); const j = await r.json(); drawLobbies(Array.isArray(j.lobbies) ? j.lobbies : null); }
+  catch (e) { drawLobbies(null); }
+  lobbyBusy = false;
+}
+$('lobbyList').addEventListener('click', e => { const b = e.target.closest('.lj'); if (!b) return; $('inRoom').value = b.dataset.code; if (needName()) joinRoom(); });
+if (lbUrl()) { pollLobbies(); setInterval(pollLobbies, 8000); document.addEventListener('visibilitychange', pollLobbies); }
+if (window.GF_LOCAL) { $('lanBox').classList.add('hidden'); $('lanBadge').classList.remove('hidden'); $('lanBadge').textContent = '📶 Local game on this Wi‑Fi · no internet needed'; }
+$('inLan').value = getLS('gf_lan', '');
+$('btnLan').onclick = () => {
+  let a = $('inLan').value.trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+  if (!a) { setStatus('Type the host’s address first, like 192.168.43.1:8787', true); return; }
+  if (!/:\d+$/.test(a)) a += ':8787';
+  setLS('gf_lan', a); location.href = 'http://' + a + '/';
+};
 let lbLast = null;                                    // what happened to the most recent game report (shown in the leaderboard window)
 let reportedGid = '', flushing = false;
 function lbFetch(path, opts) {
@@ -2591,10 +2631,12 @@ const CHIPS = [
     tap: () => { hostFilter = !hostFilter; setLS('gf_filter', hostFilter ? '1' : '0'); if (serverMode) sendCmd('filter', { v: hostFilter }); else if (isHost && G) G.players.forEach(q => chatTo(q, { name: 'System', sys: true, text: 'The host turned the language filter ' + (hostFilter ? 'on' : 'off') + '.' })); } },
   { id: 'chMid', text: () => 'Join mid-game: ' + ($('allowMid').checked ? 'on' : 'off'), on: () => $('allowMid').checked,
     tap: () => { $('allowMid').checked = !$('allowMid').checked; if (serverMode) sendCmd('allowMid', { v: $('allowMid').checked }); else if (isHost && G) { G.allowMid = $('allowMid').checked; broadcast(); } } },
+  { id: 'chPub', text: () => 'Public lobby list: ' + (lastState && lastState.isPublic === false ? 'off' : 'on'), on: () => !(lastState && lastState.isPublic === false),
+    tap: () => { if (serverMode) sendCmd('lobbyList', { v: !!(lastState && lastState.isPublic === false) }); } },
   { id: 'chPid', text: () => 'Debug: ignore player id: ' + (hostIgnorePid ? 'on' : 'off'), on: () => hostIgnorePid,
     tap: () => { hostIgnorePid = !hostIgnorePid; $('noPid').checked = hostIgnorePid; } }
 ];
-function refreshChips() { CHIPS.forEach(c => { const el = $(c.id); if (!el) return; if (el.classList.contains('hostchip')) el.classList.toggle('hidden', !owner()); el.textContent = c.text(); el.classList.toggle('on', !!c.on()); }); }
+function refreshChips() { const cp = $('chPub'); CHIPS.forEach(c => { const el = $(c.id); if (!el) return; if (el.classList.contains('hostchip')) el.classList.toggle('hidden', !owner()); el.textContent = c.text(); el.classList.toggle('on', !!c.on()); });  if (cp) cp.classList.toggle('hidden', !(serverMode && owner())); }
 CHIPS.forEach(c => { $(c.id).onclick = () => { c.tap(); refreshChips(); }; });
 if (lbUrl()) $('chNet').classList.remove('hidden');                               // the choice only exists when a server address is set
 if (!matchMedia('(pointer:coarse)').matches) $('chOpp').classList.add('hidden'); else $('chOpp').classList.remove('hidden');   // only on touch devices
@@ -2614,6 +2656,12 @@ $('btnHandOver').onclick = () => {
 };
 /** One entry per update, newest first. */
 const CHANGELOG = [
+  { v: '6.1', date: '19 Dec 2026', items: [
+    'The turn light is now one soft cone that reaches all the way down to the pool of light on the table, and it leans toward the player’s fan like real light from the lamp.',
+    'Open lobbies: the start screen lists rooms that are waiting for players, with a Join button. The room owner can turn “Public lobby list” off in Settings.',
+    'Local Wi‑Fi play: with no internet, everyone joins one hotspot or Wi‑Fi, and one device (a laptop or an Android phone running the server) hosts. See “No internet?” on the start screen.',
+    'Touch fix: the count buttons, room code and player list are no longer rebuilt while your finger is on them, and a tap on a player can no longer count twice.'
+  ] },
   { v: '6.0', date: '14 Dec 2026', items: [
     'Rooms can now run on your laptop server instead of in the host’s browser. Nobody’s device holds the game, so the host leaving or refreshing no longer ends or disturbs it.',
     'If the server does not answer, or a room code is not on it, the game falls back to the old peer-to-peer way. A Settings chip (Rooms) lets you choose.',
@@ -2934,8 +2982,14 @@ const poolC=document.createElement('canvas');poolC.width=poolC.height=256;
 const poolT=new T.CanvasTexture(poolC);poolT.encoding=T.sRGBEncoding;
 const pool=new T.Mesh(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),new T.MeshBasicMaterial({map:poolT,transparent:true,opacity:0,depthWrite:false,blending:T.AdditiveBlending,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4,fog:false}));
 pool.scale.set(5.2,1,4.6);pool.position.y=.004;pool.renderOrder=1;pool.visible=false;
-const beam=new T.Mesh(new T.CylinderGeometry(.3,2.4,10.3,40,1,true),new T.MeshBasicMaterial({color:L(0xffe9c4),transparent:true,opacity:0,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide,fog:false}));
-beam.visible=false;sc.add(pool,beam);
+// the beam: ONE soft cone from the lamp straight down to the pool on the felt (its foot sits on the table, its tip at the lamp),
+// leaning toward whoever's fan is lit. Soft edges come from the shader (brightest on its axis, fading to nothing at the rim).
+const beam=new T.Mesh(new T.CylinderGeometry(.12,1.9,1,48,1,true).translate(0,.5,0),new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide,fog:false,
+ uniforms:{uI:{value:0},uC:{value:L(0xffe9c4)}},
+ vertexShader:['varying vec3 vN;varying vec3 vP;varying float vY;','void main(){vY=position.y;vN=normalize(normalMatrix*normal);vec4 mv=modelViewMatrix*vec4(position,1.);vP=mv.xyz;gl_Position=projectionMatrix*mv;}'].join('\n'),
+ fragmentShader:['uniform float uI;uniform vec3 uC;varying vec3 vN;varying vec3 vP;varying float vY;','void main(){float f=pow(abs(dot(normalize(vN),normalize(-vP))),2.2);float a=uI*f*(1.-.7*vY);gl_FragColor=vec4(uC,a);','#include <encodings_fragment>','}'].join('\n')}));
+beam.visible=false;beam.renderOrder=2;beam.frustumCulled=false;sc.add(pool,beam);
+const spotUp=new T.Vector3(0,1,0),spotD=new T.Vector3();
 let spotI=0;const spotAt=new T.Vector3(),spotV=new T.Vector3();
 function spotUpdate(dt){
  const st=lastSt;let hh=null;
@@ -2944,7 +2998,8 @@ function spotUpdate(dt){
  const want=hh?(hh===you?.3:1):0;                                   // on your own turn it is much fainter, so your own cards stay comfortable
  spotI+=(want-spotI)*Math.min(1,dt*(hh?4:6));
  pool.visible=spotI>.01;pool.material.opacity=spotI*.30;pool.position.x=spotAt.x;pool.position.z=spotAt.z;
- beam.visible=spotI>.01;beam.material.opacity=spotI*.022;beam.position.set(spotAt.x,6.35,spotAt.z)}
+ beam.visible=spotI>.01;beam.material.uniforms.uI.value=spotI*.022;
+ spotD.subVectors(key.position,spotAt);const bl=spotD.length()||1;spotD.divideScalar(bl);beam.quaternion.setFromUnitVectors(spotUp,spotD);beam.scale.set(1,bl,1);beam.position.set(spotAt.x,.006,spotAt.z)}
 // table
 function woodTex(){const W=1024,H=512,c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');let sd=11;const rnd=()=>(sd=(sd*16807)%2147483647)/2147483647;
  const B=8,bh=H/B,wave=(yy,A,k1,k2,ph,wd,col)=>{g.beginPath();for(let x=0;x<=W;x+=8){const y=yy+A*Math.sin(x/W*6.2832*k1+ph)+.6*A*Math.sin(x/W*6.2832*k2+ph*2);x?g.lineTo(x,y):g.moveTo(x,y)}g.strokeStyle=col;g.lineWidth=wd;g.stroke()};
