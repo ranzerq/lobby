@@ -317,12 +317,14 @@
   #btnAsk { grid-column: 1 / -1; }
   #cntRow { display: flex; gap: 6px; } .cb { min-width: 46px; background: var(--btn2); border: 2px solid transparent; }
   html, body { overscroll-behavior: none; }
-  #turnGlow { position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0; transition: opacity .7s ease; mix-blend-mode: screen;
-    background: radial-gradient(ellipse 62% 50% at 50% 58%, rgba(255,196,100,.22), rgba(255,160,60,.09) 46%, rgba(255,140,40,0) 74%); }
+  body.srv .p2ponly { display: none !important; }
+  #turnGlow { position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0; transition: opacity .7s ease;
+    background: radial-gradient(ellipse 90% 80% at 50% 55%, rgba(255,170,70,0) 64%, rgba(255,170,70,.07) 100%); }
   body.myturn #turnGlow { opacity: 1; animation: glowBreath 3.2s ease-in-out infinite; }
   #turnGlow.burst { animation: glowBurst .9s ease-out; }
   @keyframes glowBreath { 0%, 100% { opacity: .6; } 50% { opacity: 1; } }
-  @keyframes glowBurst { 0% { opacity: 0; } 25% { opacity: 1; filter: brightness(1.7); } 100% { opacity: 0; } }
+  @keyframes glowBurst { 0% { opacity: 0; } 25% { opacity: 1; } 100% { opacity: 0; } }
+  #turnGlow.burst { background: radial-gradient(ellipse 90% 80% at 50% 55%, rgba(255,200,100,0) 50%, rgba(255,200,100,.15) 100%); }
   @media (prefers-reduced-motion: reduce) { body.myturn #turnGlow { animation: none; opacity: .8; } }
   body.ingame .fab .lbtxt { display: none; }
   .lab.you { pointer-events: auto; cursor: pointer; }
@@ -564,15 +566,15 @@
     <label class="small" for="vol">Music volume</label><input id="vol" type="range" min="0" max="100" value="25">
     <label class="small" for="sfxVol">Sound effects volume</label><input id="sfxVol" type="range" min="0" max="100" value="70">
     <button id="btnLb" class="secondary" style="width:100%">🏆 Leaderboard</button>
-    <div class="chips col"><button class="chip" id="chShadow"></button><button class="chip" id="chBg"></button><button class="chip" id="chStacks"></button><button class="chip" id="chMine"></button><button class="chip hidden" id="chOpp"></button><button class="chip hostchip hidden" id="chFilter"></button><button class="chip hostchip hidden" id="chMid"></button><button class="chip hostchip hidden" id="chPid"></button></div>
+    <div class="chips col"><button class="chip" id="chShadow"></button><button class="chip hidden" id="chNet"></button><button class="chip" id="chBg"></button><button class="chip" id="chStacks"></button><button class="chip" id="chMine"></button><button class="chip hidden" id="chOpp"></button><button class="chip hostchip hidden" id="chFilter"></button><button class="chip hostchip hidden" id="chMid"></button><button class="chip hostchip hidden p2ponly" id="chPid"></button></div>
     <input id="stackRanksChk" type="checkbox" class="hidden">
     <button id="btnInstall" class="secondary hidden" style="width:100%">📲 Install as an app</button>
     <div id="iosHint" class="small muted hidden">To install on an iPhone or iPad: tap Share, then “Add to Home Screen”.</div>
     <div id="hostOnly" class="hidden">
-      <label class="small" for="mp3">Host: play an MP3 for everyone (max 6 MB)</label><input id="mp3" type="file" accept="audio/*">
+      <label class="small p2ponly" for="mp3">Host: play an MP3 for everyone (max 6 MB)</label><input id="mp3" class="p2ponly" type="file" accept="audio/*">
       <input id="allowMid" type="checkbox" checked class="hidden">
-      <label class="small" for="hostPick">Host: hand hosting over to</label>
-      <div class="row"><select id="hostPick"></select><button id="btnHandOver" class="secondary">👑 Hand over</button></div>
+      <label class="small p2ponly" for="hostPick">Host: hand hosting over to</label>
+      <div class="row p2ponly"><select id="hostPick"></select><button id="btnHandOver" class="secondary">👑 Hand over</button></div>
       <input id="noPid" type="checkbox" class="hidden">
     </div>
     <div class="ver">Version <span class="vtxt"></span></div>
@@ -591,7 +593,9 @@
 /* ==================================================================
    1. CONSTANTS & SMALL HELPERS
    ================================================================== */
-const VERSION = '5.8';                                // bump on every release: old cached pages get a clear 'refresh' message
+const VERSION = '6.0';
+/** true only inside a room that runs on the laptop server: there seat 0 is an ordinary remote player and nobody's device holds the game */
+let SERVER_ROOM = false;                                // bump on every release: old cached pages get a clear 'refresh' message
 /** Address of your leaderboard server (what `tailscale funnel` printed), e.g. 'https://yourlaptop.tailxxxx.ts.net'. Leave '' to switch the leaderboard off. */
 const LB_URL = 'https://qasim-pc.tail2ba48e.ts.net';
 const PEER_OPTS = {};                              // TURN slot (off): { config: { iceServers: [ {urls:'stun:stun.l.google.com:19302'}, /* {urls:'turn:...',username:'',credential:''} */ ] } }
@@ -810,6 +814,7 @@ function checkOver() {
   G.winners = [ordered[0].id];
   G.endedAt = Date.now();
   G.result = buildResult(stalled);
+  if (SERVER_ROOM && typeof serverHook === 'function') serverHook('over', G.result, G.players.map(q => ({ id: q.id, pid: q.pid || '', priv: q.priv })));
   emit({ t: 'over', names: [ordered[0].name], max, stalled, tb });
   return true;
 }
@@ -948,8 +953,9 @@ function buildStateFor(p) {
     events: G.events,
     winners: G.winners,
     result: G.phase === 'over' ? (G.result || null) : null,
+    ownerId: SERVER_ROOM ? actingOwnerId() : 0, allowMid: G.allowMid,
     clock: (() => { const now = Date.now(), st = G.startedAt || now; return G.phase === 'lobby' ? { ms: now - (G.createdAt || now), run: true } : G.phase === 'over' ? { ms: (G.endedAt || now) - st, run: false } : { ms: now - st, run: true }; })(),
-    you: { id: p.id, hand: p.hand, note: p.note, deal: p.dealt || [], priv: p.priv, seatPids: (p.id === 0 && G.phase === 'over') ? Object.fromEntries(G.players.filter(q => q.id !== 0 && q.pid).map(q => [q.id, q.pid])) : null }
+    you: { id: p.id, hand: p.hand, note: p.note, deal: p.dealt || [], priv: p.priv, seatPids: (p.id === 0 && !SERVER_ROOM && G.phase === 'over') ? Object.fromEntries(G.players.filter(q => q.id !== 0 && q.pid).map(q => [q.id, q.pid])) : null }
   };
 }
 /** Send each guest their personal view; render the host's own view locally. */
@@ -959,7 +965,7 @@ function broadcast() {
       try { p.conn.send({ type: 'state', state: buildStateFor(p) }); } catch (e) { console.warn('send failed', e); }
     }
   });
-  render(buildStateFor(byId(0) || G.players[0]));
+  if (!SERVER_ROOM) render(buildStateFor(byId(0) || G.players[0]));    // in a server room nobody plays on the host's own screen
   scheduleSnap();
   G.events = [];                    // every recipient has now been given these announcements
 }
@@ -968,6 +974,25 @@ function broadcast() {
    5. HOST: NETWORKING (PeerJS)
    ================================================================== */
 function createRoom() {
+  if (lbUrl() && netPref !== 'p2p') return createOnServer();
+  createRoomP2P();
+}
+function createOnServer() {
+  myName = $('inName').value.trim() || 'Player'; setStatus('Creating room…'); $('btnCreate').disabled = $('btnJoin').disabled = true;
+  let done = false, w = null, to = null;
+  const fallback = why => { if (done) return; done = true; clearTimeout(to); try { w && w.close(); } catch (e) {} setStatus('The game server did not answer (' + why + '). Creating a peer-to-peer room instead…'); setTimeout(() => { $('btnCreate').disabled = $('btnJoin').disabled = false; createRoomP2P(); }, 700); };
+  try { w = new WebSocket(lbUrl().replace(/^http/i, 'ws') + '/play?create=1'); } catch (e) { return fallback('no connection'); }
+  to = setTimeout(() => fallback('timed out'), 7000);
+  w.onopen = () => w.send(JSON.stringify({ type: 'create', name: myName, v: VERSION, url: location.origin + location.pathname, pid: getPid() }));
+  w.onmessage = e => {
+    let m; try { m = JSON.parse(e.data); } catch (x) { return; } clearTimeout(to);
+    if (m.type === 'created') { done = true; try { w.close(); } catch (x) {} joinRoom(m.code, m.token, false, 0, 'server'); }
+    else if (m.type === 'rejected') { done = true; try { w.close(); } catch (x) {} setStatus(m.reason || 'The server refused to create a room.', true); $('btnCreate').disabled = $('btnJoin').disabled = false; }
+    else fallback('unexpected reply');
+  };
+  w.onerror = () => fallback('connection failed'); w.onclose = () => { if (!done) fallback('closed'); };
+}
+function createRoomP2P() {
   myName = $('inName').value.trim() || 'Host';
   isHost = true;
   hostIgnorePid = false; $('noPid').checked = false;
@@ -1027,10 +1052,10 @@ function onHostData(conn, msg) {
     const pid = /^[0-9a-f]{32}$/.test(String(msg.pid || '')) ? String(msg.pid) : '';
     const usePid = pid && !hostIgnorePid;              // host's testing switch (several tabs of one browser share one ID)
     // Seat lookup order: 1) this browser's player ID, 2) the room token, 3) the same name on a disconnected seat (switching devices).
-    let who = (usePid && G.players.find(x => x.id !== 0 && x.pid === pid)) || (tok && G.players.find(x => x.token === tok));
+    let who = (usePid && G.players.find(x => (SERVER_ROOM || x.id !== 0) && x.pid === pid)) || (tok && G.players.find(x => x.token === tok));
     if (!who && G.phase !== 'lobby') {                 // lost your saved login? reclaim your own disconnected seat by name (never needs deck space)
       const nm = String(msg.name || '').trim().toLowerCase();
-      who = nm && G.players.find(x => x.id !== 0 && !x.connected && x.name.toLowerCase() === nm);
+      who = nm && G.players.find(x => (SERVER_ROOM || x.id !== 0) && !x.connected && x.name.toLowerCase() === nm);
     }
     if (who) {                                         // RECONNECT: same seat, same cards
       if (usePid) who.pid = pid;                       // a new device takes over the seat's ID too
@@ -1063,6 +1088,8 @@ function onHostData(conn, msg) {
     if (!p) return;
     const err = handleMove(p.id, msg);
     if (err) { try { conn.send({ type: 'error', msg: err }); } catch (e) {} }
+  } else if (msg.type === 'cmd') {
+    runOwnerCmd(conn._pid, msg);
   } else if (msg.type === 'chat') {
     const p = G.players.find(x => x.id === conn._pid);
     if (p) hostChat(p, msg.text);
@@ -1074,7 +1101,7 @@ function onGuestGone(conn) {
   if (G.phase === 'lobby') {
     G.players = G.players.filter(x => x !== p);
     const note = p.name + ' left the lobby';
-    toast(note); G.players.forEach(q => { chatTo(q, { name: 'System', sys: true, text: note }); if (q.id !== 0 && q.conn && q.conn.open) try { q.conn.send({ type: 'toast', text: note }); } catch (e) {} });
+    toast(note); G.players.forEach(q => { chatTo(q, { name: 'System', sys: true, text: note }); if ((SERVER_ROOM || q.id !== 0) && q.conn && q.conn.open) try { q.conn.send({ type: 'toast', text: note }); } catch (e) {} });
   } else {
     p.connected = false; p.grace = true;
     emit({ t: 'left', name: p.name });
@@ -1083,6 +1110,23 @@ function onGuestGone(conn) {
   broadcast();
 }
 
+/** Server rooms: who may use the host-only buttons. The first player (the room's creator) while they are here, otherwise the lowest connected seat. */
+function actingOwnerId() {
+  const o = byId(0); if (o && o.connected) return 0;
+  const c = G.players.filter(q => q.connected).sort((a, b) => a.id - b.id)[0]; return c ? c.id : 0;
+}
+/** Server rooms: the owner's page asks for the things only a host could do. */
+function runOwnerCmd(from, c) {
+  if (!SERVER_ROOM || !G || from === undefined || from !== actingOwnerId()) return;
+  switch (c.name) {
+    case 'start': startGame(); break;
+    case 'again': if (G.phase === 'over') resetToLobby(); break;
+    case 'kick': kickPlayer(Number(c.id)); break;
+    case 'allowMid': G.allowMid = !!c.v; broadcast(); break;
+    case 'handSize': if (G.phase === 'lobby') { G.handSize = HAND_SIZE = Number(c.n) === 4 ? 4 : 5; broadcast(); } break;
+    case 'filter': hostFilter = !!c.v; G.players.forEach(q => chatTo(q, { name: 'System', sys: true, text: 'The host turned the language filter ' + (hostFilter ? 'on' : 'off') + '.' })); break;
+  }
+}
 /** Host kicks a player: hand + books go back into the deck for good; they cannot rejoin. */
 function kickPlayer(pid) {
   if (!isHost) return;
@@ -1108,7 +1152,7 @@ function kickPlayer(pid) {
 }
 
 /* ---------- Chat (host relays) with spam protection ---------- */
-function chatTo(p, o) { if (p.id === 0) chatAdd(o.name, o.text, o.sys); else if (p.conn && p.conn.open) try { p.conn.send(Object.assign({ type: 'chat' }, o)); } catch (e) {} }
+function chatTo(p, o) { if (p.id === 0 && !SERVER_ROOM) chatAdd(o.name, o.text, o.sys); else if (p.conn && p.conn.open) try { p.conn.send(Object.assign({ type: 'chat' }, o)); } catch (e) {} }
 function hostChat(p, text) {
   text = String(text || '').trim().slice(0, 200);
   if (!text) return;
@@ -1254,7 +1298,7 @@ function postLive(force) {
 function clockMs() { const now = Date.now(), st = G.startedAt || now; return G.phase === 'lobby' ? now - (G.createdAt || now) : G.phase === 'over' ? (G.endedAt || now) - st : now - st; }
 setInterval(() => postLive(true), 20000);
 function scheduleSnap() {
-  if (!isHost || !G || snapTimer) return;
+  if (!isHost || !G || snapTimer || SERVER_ROOM) return;
   snapTimer = setTimeout(() => {
     snapTimer = null;
     if (!isHost || !G) return;
@@ -1327,12 +1371,46 @@ function takeOver() {
   try { sessionStorage.setItem('gf_takeover', JSON.stringify({ snap: deputySnap, seat: myId, code: roomCode, gen: hostGen + 1, name: myName })); } catch (e) { return showOverlay('Disconnected', 'The host left and this browser could not take over.'); }
   location.reload();
 }
-function joinRoom(codeIn, tokIn, isRetry, genIn) {
+let connVia = 'p2p', serverMode = false, netPref = getLS('gf_net', 'server');
+/** Rooms on the laptop server are reached over one WebSocket. These two small classes look like PeerJS to the rest of the page. */
+class WsConn {
+  constructor() { this.h = {}; this.open = false; this.ws = null; this.dead = false; }
+  on(e, f) { (this.h[e] = this.h[e] || []).push(f); return this; }
+  emit(e, ...a) { (this.h[e] || []).slice().forEach(f => { try { f(...a); } catch (x) { console.error(x); } }); }
+  start(url, onNet, onNope) {
+    let ws; try { ws = new WebSocket(url); } catch (e) { onNet(); return; }
+    this.ws = ws; let opened = false, nope = false;
+    ws.onopen = () => { opened = true; this.open = true; this.emit('open'); };
+    ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (x) { return; } if (m && m.type === 'nope') { nope = true; onNope(); try { ws.close(); } catch (x) {} return; } this.emit('data', m); };
+    ws.onclose = () => { const was = this.open; this.open = false; if (this.dead || nope) return; if (opened || was) this.emit('close'); else onNet(); };
+    ws.onerror = () => {};
+  }
+  send(o) { if (this.open && this.ws) try { this.ws.send(JSON.stringify(o)); } catch (e) {} }
+  close() { const was = this.open; this.open = false; this.dead = true; try { this.ws && this.ws.close(); } catch (e) {} if (was) this.emit('close'); }
+}
+class ServerPeer {
+  constructor() { this.h = {}; this.conns = []; setTimeout(() => this.emit('open', 'server'), 0); }
+  on(e, f) { (this.h[e] = this.h[e] || []).push(f); return this; }
+  emit(e, ...a) { (this.h[e] || []).slice().forEach(f => { try { f(...a); } catch (x) { console.error(x); } }); }
+  connect(peerId) {
+    const m = String(peerId).slice(PEER_PREFIX.length).match(/^([A-Z]+)(?:-h(\d+))?$/), c = new WsConn(); this.conns.push(c);
+    if (!m || m[2]) { setTimeout(() => this.emit('error', { type: 'peer-unavailable', message: 'No such room on the server' }), 0); return c; }
+    c.start(lbUrl().replace(/^http/i, 'ws') + '/play?room=' + m[1], () => this.emit('error', { type: 'network', message: 'Could not reach the game server' }), () => this.emit('error', { type: 'peer-unavailable', message: 'No such room on the server' }));
+    return c;
+  }
+  destroy() { this.conns.forEach(c => c.close()); this.conns = []; }
+  reconnect() {}
+}
+/** Host-only actions of a server room are sent to the server as commands. */
+function sendCmd(name, extra) { if (hostConn && hostConn.open) hostConn.send(Object.assign({ type: 'cmd', name }, extra || {})); }
+const owner = () => isHost || !!(serverMode && lastState && lastState.ownerId === lastState.you.id);
+function joinRoom(codeIn, tokIn, isRetry, genIn, viaIn) {
   myName = $('inName').value.trim() || myName || 'Guest';
   const code = String(codeIn || $('inRoom').value).trim().replace(new RegExp('^' + PEER_PREFIX, 'i'), '').toUpperCase();
   if (!code) { setStatus('Enter a Room ID first.', true); return; }
   isHost = false; joined = isRetry ? joined : false; sessionTok = tokIn || '';
   roomCode = code;
+  const via = viaIn || ((isRetry && joined) ? connVia : (lbUrl() && netPref !== 'p2p' ? 'server' : 'p2p'));
   const tryGen = genIn !== undefined ? genIn : hostGen + ((isRetry || following) && retries >= 2 && retries % 2 === 0 ? 1 : 0);   // while reconnecting, also look for a newer host
   if (!isRetry) { setStatus('Connecting…'); $('btnCreate').disabled = $('btnJoin').disabled = true; }
 
@@ -1352,7 +1430,7 @@ function joinRoom(codeIn, tokIn, isRetry, genIn) {
   const timer = setTimeout(() => { if (!gotWelcome) fail('Connection timed out. Check the Room ID and try again.'); }, 15000);
   let gotWelcome = false;
 
-  peer = new Peer(undefined, PEER_OPTS);
+  peer = via === 'server' ? new ServerPeer() : new Peer(undefined, PEER_OPTS);
   peer.on('open', () => {
     hostConn = peer.connect(peerIdFor(code, tryGen), { reliable: true });
     hostConn.on('open', () => hostConn.send({ type: 'join', name: myName, token: sessionTok, pid: getPid(), v: VERSION }));
@@ -1360,7 +1438,7 @@ function joinRoom(codeIn, tokIn, isRetry, genIn) {
       if (!msg || typeof msg !== 'object') return;
       lastHostMsg = Date.now();
       if (msg.type === 'welcome') {
-        gotWelcome = true; hideReconn(); sessionTok = msg.token; retries = 0; hostGen = tryGen; following = false; hostGoneSeen = false; saveSession(); startPings();
+        gotWelcome = true; connVia = via; serverMode = via === 'server'; document.body.classList.toggle('srv', serverMode); hideReconn(); sessionTok = msg.token; retries = 0; hostGen = tryGen; following = false; hostGoneSeen = false; saveSession(); startPings();
         if (msg.music && !msg.music.custom) { mus.custom = false; mus.startedAt = msg.music.startedAt; syncMusic(); }
       }
       else if (msg.type === 'pong') onPong(msg);
@@ -1380,6 +1458,9 @@ function joinRoom(codeIn, tokIn, isRetry, genIn) {
   });
   peer.on('error', err => {
     clearTimeout(timer);
+    if (via === 'server' && !joined && !following && (err.type === 'peer-unavailable' || err.type === 'network')) {   // not on the server (or it is down): maybe a peer-to-peer room
+      failed = true; try { peer.destroy(); } catch (e) {} joinRoom(code, tokIn, false, undefined, 'p2p'); return;
+    }
     if (err.type === 'peer-unavailable') {
       if (joined && tryGen === hostGen) hostGoneSeen = true;                       // the broker says that host is gone
       if (!joined && !following && tryGen < 3) { try { peer.destroy(); } catch (e) {} joinRoom(code, tokIn, false, tryGen + 1); return; }   // maybe the host was handed over: try the next address
@@ -2010,7 +2091,7 @@ function applyStatus() {
   if (s.phase === 'over') { el.className = 'hidden'; statusKey = ''; }
   else {
     let txt, cls;
-    if (s.turnId === s.you.id) { txt = '🟢 Your turn!'; cls = 'st-mine'; }
+    if (s.turnId === s.you.id) { txt = 'Your turn!'; cls = 'st-mine'; }
     else {
       const who = s.players.find(p => p.id === s.turnId);
       txt = who ? (who.connected ? '⏳ ' + who.name + '’s turn' : '📡 ' + who.name + ' is offline…') : '…'; cls = 'st-wait';
@@ -2036,7 +2117,7 @@ function renderOver(s) {
   const box = $('overBanner');
   if (s.phase !== 'over') { box.classList.add('hidden'); overFor = ''; return; }
   box.classList.remove('hidden');
-  $('btnAgain').classList.toggle('hidden', !isHost); $('lbWait').classList.toggle('hidden', isHost);
+  $('btnAgain').classList.toggle('hidden', !owner()); $('lbWait').classList.toggle('hidden', owner());
   const none = { asks: 0, hits: 0, best: 0, lucky: 0 };
   const sig = s.players.map(p => p.id + ':' + p.books.length + ':' + (p.stats || none).hits).join('|');
   if (sig === overFor) return; overFor = sig;
@@ -2105,6 +2186,7 @@ function render(st) {
   lastState = st;
   st.players.forEach(p => { graceAt[p.id] = p.graceLeft ? Date.now() + p.graceLeft : 0; });
   myId = st.you.id;
+  if (serverMode && st.allowMid !== undefined) $('allowMid').checked = !!st.allowMid;
   const bc = $('bootCover'); if (bc) bc.remove();
   clockInfo = { ms: st.clock ? st.clock.ms : 0, run: !!(st.clock && st.clock.run), at: Date.now() };
   reportResult(st);
@@ -2128,18 +2210,18 @@ function renderLobby(state) {
   tgt = cnt = null;
   $('lobbyPlayers').innerHTML = state.players.map(p =>
     '<div class="lobby-player">' + esc(p.name) + (p.id === state.hostId ? ' 👑 (host)' : '') + (p.id === state.you.id ? ' <em>(you)</em>' : '') +
-    (isHost && p.id !== 0 ? ' <button class="kick" style="position:static;float:right" data-kick="' + p.id + '">Kick</button>' : '') + '</div>'
+    (owner() && p.id !== (state.ownerId || 0) ? ' <button class="kick" style="position:static;float:right" data-kick="' + p.id + '">Kick</button>' : '') + '</div>'
   ).join('');
-  $('hostOnly').classList.toggle('hidden', !isHost);
-  document.querySelectorAll('.hsb').forEach(b => { b.classList.toggle('on', Number(b.dataset.hs) === state.handSize); b.disabled = !isHost; });
-  $('btnStart').classList.toggle('hidden', !isHost);
+  $('hostOnly').classList.toggle('hidden', !owner());
+  document.querySelectorAll('.hsb').forEach(b => { b.classList.toggle('on', Number(b.dataset.hs) === state.handSize); b.disabled = !owner(); });
+  $('btnStart').classList.toggle('hidden', !owner());
   $('btnStart').disabled = state.players.length < 4;
-  $('lobbyHint').textContent = isHost
+  $('lobbyHint').textContent = owner()
     ? (state.players.length < 4 ? 'Need ' + (4 - state.players.length) + ' more player' + (state.players.length === 3 ? '' : 's') + ' (4 to 8 can play)…' : 'Ready when you are!')
     : 'Waiting for the host to start the game…';
 }
 
-function mkV() { return make3D({ onCard: pickRank, onSeat: pickSeat, onKick: askKick, onClear: clearPicks, isHost: () => isHost, getShadow: () => getLS('gf_shadow', 'on'), getTheme: () => bgTheme }); }
+function mkV() { return make3D({ onCard: pickRank, onSeat: pickSeat, onKick: askKick, onClear: clearPicks, isHost: () => owner(), getShadow: () => getLS('gf_shadow', 'on'), getTheme: () => bgTheme }); }
 let lastPhase = 'lobby', gamesShown = 0;
 function renderGame(state) {
   show('screen-game');
@@ -2148,7 +2230,7 @@ function renderGame(state) {
   lastPhase = state.phase;
   asking = false;
   $('roomTag').innerHTML = esc(state.roomCode) + '<small id="roomTime"></small>';
-  $('hostOnly').classList.toggle('hidden', !isHost);
+  $('hostOnly').classList.toggle('hidden', !owner());
   $('allowMid').checked = state.allowMid !== false;
   V.syncSeats(state);
   if (state.turnId !== prevTurn) prevTurn = state.turnId;
@@ -2204,7 +2286,7 @@ function pickSeat(pid) {
   tgt = tgt === pid ? null : pid; V.setTarget(tgt); updateAsk();
 }
 function clearPicks() { selR = null; tgt = null; V.setSel(null); V.setTarget(null); updateCountOptions(); }
-function askKick(pid) { if (confirm('Kick this player? Their cards go back into the deck.')) kickPlayer(pid); }
+function askKick(pid) { if (confirm('Kick this player? Their cards go back into the deck.')) { if (serverMode) sendCmd('kick', { id: pid }); else kickPlayer(pid); } }
 
 /* ---------- send my move (guest -> host over the network; host -> its own engine directly) ---------- */
 function sendMove(move) {
@@ -2234,8 +2316,8 @@ function needName() {
 $('btnCreate').onclick = () => { if (needName()) createRoom(); };
 $('btnJoin').onclick   = () => { if (needName()) joinRoom(); };
 $('inRoom').addEventListener('keydown', e => { if (e.key === 'Enter' && needName()) joinRoom(); });
-$('btnStart').onclick  = startGame;
-$('btnAgain').onclick  = resetToLobby;
+$('btnStart').onclick  = () => { if (serverMode) sendCmd('start'); else startGame(); };
+$('btnAgain').onclick  = () => { if (serverMode) sendCmd('again'); else resetToLobby(); };
 $('btnCopy').onclick   = () => {
   const code = $('lobbyCode').textContent;
   if (navigator.clipboard) navigator.clipboard.writeText(code).then(() => toast('Room ID copied!'), () => toast('Room ID: ' + code));
@@ -2269,7 +2351,7 @@ function lbFetch(path, opts) {
 }
 /** Called with every state. When a game has ended, queue this player's report (kept in the browser until the server accepts it). */
 function reportResult(st) {
-  if (!lbUrl() || st.phase !== 'over' || !st.result || st.result.gid === reportedGid) return;
+  if (!lbUrl() || serverMode || st.phase !== 'over' || !st.result || st.result.gid === reportedGid) return;   // in a server room the server records the game itself
   reportedGid = st.result.gid;
   const rep = { v: 1, cv: VERSION, pid: st.result.dbg ? tabPid() : getPid(), seat: st.you.id, result: st.result, own: st.you.priv || null, seatPids: st.you.seatPids || null };
   let q = []; try { q = JSON.parse(getLS('gf_pending', '[]')); } catch (e) {}
@@ -2419,7 +2501,7 @@ async function standingsCanvas() {
 const standingsPicture = async quiet => { try { return await standingsCanvas(); } catch (e) { console.error('standings picture failed:', e); if (!quiet) toast('Used a simple layout (' + String((e && e.message) || e).slice(0, 70) + ')'); return overCanvas(); } };
 let uploadedGid = '';
 function scheduleStandingsUpload(st) {
-  if (!isHost || !lbUrl() || !st.result || st.result.gid === uploadedGid) return;
+  if (!owner() || !lbUrl() || !st.result || st.result.gid === uploadedGid) return;
   const gid = uploadedGid = st.result.gid, dbg = !!st.result.dbg;
   const send = async tries => {
     try {
@@ -2497,6 +2579,8 @@ const CHIPS = [
     tap: () => { const v = getLS('gf_shadow', 'on') === 'off' ? 'on' : 'off'; setLS('gf_shadow', v); if (V) V.setShadows(v); } },
   { id: 'chStacks', text: () => 'Stacks: ' + (stackRanks ? 'ranks' : 'count'), on: () => stackRanks,
     tap: () => { stackRanks = !stackRanks; $('stackRanksChk').checked = stackRanks; setLS('gf_stackranks', stackRanks ? '1' : '0'); } },
+  { id: 'chNet', text: () => 'Rooms: ' + (netPref === 'p2p' ? 'peer-to-peer' : 'server'), on: () => netPref !== 'p2p',
+    tap: () => { netPref = netPref === 'p2p' ? 'server' : 'p2p'; setLS('gf_net', netPref); } },
   { id: 'chBg', text: () => 'Background: ' + bgTheme, on: () => bgTheme !== 'plain',
     tap: () => { bgTheme = THEMES[(THEMES.indexOf(bgTheme) + 1) % THEMES.length]; setLS('gf_theme', bgTheme); if (V) V.setTheme(bgTheme); } },
   { id: 'chMine', text: () => 'My cards: ' + pct(myScale), on: () => myScale !== 1,
@@ -2504,14 +2588,15 @@ const CHIPS = [
   { id: 'chOpp', text: () => 'Opponent cards: ' + pct(oppScale), on: () => oppScale !== 1,
     tap: () => { oppScale = OPP_STEPS[(OPP_STEPS.indexOf(oppScale) + 1) % OPP_STEPS.length]; setLS('gf_opps', String(oppScale)); if (V) V.refit(); } },
   { id: 'chFilter', text: () => 'Language filter: ' + (hostFilter ? 'on' : 'off'), on: () => hostFilter,
-    tap: () => { hostFilter = !hostFilter; setLS('gf_filter', hostFilter ? '1' : '0'); if (isHost && G) G.players.forEach(q => chatTo(q, { name: 'System', sys: true, text: 'The host turned the language filter ' + (hostFilter ? 'on' : 'off') + '.' })); } },
+    tap: () => { hostFilter = !hostFilter; setLS('gf_filter', hostFilter ? '1' : '0'); if (serverMode) sendCmd('filter', { v: hostFilter }); else if (isHost && G) G.players.forEach(q => chatTo(q, { name: 'System', sys: true, text: 'The host turned the language filter ' + (hostFilter ? 'on' : 'off') + '.' })); } },
   { id: 'chMid', text: () => 'Join mid-game: ' + ($('allowMid').checked ? 'on' : 'off'), on: () => $('allowMid').checked,
-    tap: () => { $('allowMid').checked = !$('allowMid').checked; if (isHost && G) { G.allowMid = $('allowMid').checked; broadcast(); } } },
+    tap: () => { $('allowMid').checked = !$('allowMid').checked; if (serverMode) sendCmd('allowMid', { v: $('allowMid').checked }); else if (isHost && G) { G.allowMid = $('allowMid').checked; broadcast(); } } },
   { id: 'chPid', text: () => 'Debug: ignore player id: ' + (hostIgnorePid ? 'on' : 'off'), on: () => hostIgnorePid,
     tap: () => { hostIgnorePid = !hostIgnorePid; $('noPid').checked = hostIgnorePid; } }
 ];
-function refreshChips() { CHIPS.forEach(c => { const el = $(c.id); if (!el) return; if (el.classList.contains('hostchip')) el.classList.toggle('hidden', !isHost); el.textContent = c.text(); el.classList.toggle('on', !!c.on()); }); }
+function refreshChips() { CHIPS.forEach(c => { const el = $(c.id); if (!el) return; if (el.classList.contains('hostchip')) el.classList.toggle('hidden', !owner()); el.textContent = c.text(); el.classList.toggle('on', !!c.on()); }); }
 CHIPS.forEach(c => { $(c.id).onclick = () => { c.tap(); refreshChips(); }; });
+if (lbUrl()) $('chNet').classList.remove('hidden');                               // the choice only exists when a server address is set
 if (!matchMedia('(pointer:coarse)').matches) $('chOpp').classList.add('hidden'); else $('chOpp').classList.remove('hidden');   // only on touch devices
 refreshChips();
 $('stackRanksChk').checked = stackRanks;
@@ -2529,6 +2614,15 @@ $('btnHandOver').onclick = () => {
 };
 /** One entry per update, newest first. */
 const CHANGELOG = [
+  { v: '6.0', date: '14 Dec 2026', items: [
+    'Rooms can now run on your laptop server instead of in the host’s browser. Nobody’s device holds the game, so the host leaving or refreshing no longer ends or disturbs it.',
+    'If the server does not answer, or a room code is not on it, the game falls back to the old peer-to-peer way. A Settings chip (Rooms) lets you choose.',
+    'In a server room the server records the finished game itself, so leaderboard results can no longer be faked by a player.'
+  ] },
+  { v: '5.9', date: '14 Dec 2026', items: [
+    'The turn light now lies on the table under the active fan only. Cards and stacks are never brightened, the beam is much fainter than the pool of light, and on your own turn it is fainter still.',
+    'The screen glow no longer brightens the middle of the screen (only a faint warm edge), and the green emoji on “Your turn!” is gone.'
+  ] },
   { v: '5.8', date: '10 Dec 2026', items: [
     'Player name labels now stay fully on screen, and going back to the lobby clears every leftover timer from the old game.',
     'The leaderboard window’s connection check also tests a live (WebSocket) connection to your server.'
@@ -2689,7 +2783,7 @@ setInterval(() => {
   if (isHost && G) {
     const now = Date.now();
     G.players.forEach(p => {
-      if (p.id === 0 || !p.connected || !p.conn) return;
+      if ((p.id === 0 && !SERVER_ROOM) || !p.connected || !p.conn) return;
       if (p.conn._seen && now - p.conn._seen > 12000) { const c = p.conn; onGuestGone(c); try { c.close(); } catch (e) {} }
       else if (p.conn.open) { try { p.conn.send({ type: 'hb' }); } catch (e) {} }
     });
@@ -2744,7 +2838,7 @@ $('bgReset').onclick = () => { setLS('gf_bg', ''); resetTheme(); $('bgColor').va
 $('vol').value = Math.round(bgm.volume * 100);
 $('vol').oninput = e => { bgm.volume = e.target.value / 100; setLS('gf_vol', e.target.value); };
 
-document.querySelectorAll('.hsb').forEach(b => b.onclick = () => { if (isHost && G && G.phase === 'lobby') { G.handSize = HAND_SIZE = Number(b.dataset.hs); broadcast(); } });
+document.querySelectorAll('.hsb').forEach(b => b.onclick = () => { if (serverMode) { sendCmd('handSize', { n: Number(b.dataset.hs) }); return; } if (isHost && G && G.phase === 'lobby') { G.handSize = HAND_SIZE = Number(b.dataset.hs); broadcast(); } });
 document.querySelectorAll('.vtxt').forEach(x => x.textContent = VERSION);
 $('allowMid').onchange = e => { if (isHost && G) { G.allowMid = e.target.checked; broadcast(); } };
 $('mp3').onchange = async e => {
@@ -2833,17 +2927,24 @@ const key=new T.SpotLight(L(0xfff1d9),2.2,0,.98,.8,0);key.position.set(0,13.5,3)
 key.shadow.mapSize.set(2048,2048);key.shadow.camera.near=2;key.shadow.camera.far=34;key.shadow.bias=-.0004;key.shadow.radius=6;key.shadow.blurSamples=16;sc.add(key,key.target);
 const rim=new T.PointLight(L(0x5f9bff),34,0,2);rim.position.set(-10,6.5,-7);
 const warm=new T.PointLight(L(0xffb066),22,0,2);warm.position.set(9,5.5,8);sc.add(rim,warm);
-// a spotlight (plus a faint beam) that follows the fan of whoever's turn it is, for everybody
-const spot=new T.SpotLight(L(0xffe2b0),0,0,.26,.9,0),spotT=new T.Object3D(),beam=new T.Mesh(new T.CylinderGeometry(.3,2.2,11.5,40,1,true),new T.MeshBasicMaterial({color:L(0xffe9c4),transparent:true,opacity:0,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide}));
-spot.target=spotT;beam.visible=false;sc.add(spot,spotT,beam);
+// a pool of light on the TABLE under the fan of whoever's turn it is (everybody sees it), with a very faint beam above it.
+// It is drawn on the felt only, below the cards and stacks, so they never get brighter.
+const poolC=document.createElement('canvas');poolC.width=poolC.height=256;
+{const g=poolC.getContext('2d'),gr=g.createRadialGradient(128,128,0,128,128,128);gr.addColorStop(0,'rgba(255,218,160,1)');gr.addColorStop(.35,'rgba(255,200,130,.55)');gr.addColorStop(.7,'rgba(255,180,100,.14)');gr.addColorStop(1,'rgba(255,170,90,0)');g.fillStyle=gr;g.fillRect(0,0,256,256)}
+const poolT=new T.CanvasTexture(poolC);poolT.encoding=T.sRGBEncoding;
+const pool=new T.Mesh(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),new T.MeshBasicMaterial({map:poolT,transparent:true,opacity:0,depthWrite:false,blending:T.AdditiveBlending,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4,fog:false}));
+pool.scale.set(5.2,1,4.6);pool.position.y=.004;pool.renderOrder=1;pool.visible=false;
+const beam=new T.Mesh(new T.CylinderGeometry(.3,2.4,10.3,40,1,true),new T.MeshBasicMaterial({color:L(0xffe9c4),transparent:true,opacity:0,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide,fog:false}));
+beam.visible=false;sc.add(pool,beam);
 let spotI=0;const spotAt=new T.Vector3(),spotV=new T.Vector3();
 function spotUpdate(dt){
  const st=lastSt;let hh=null;
  if(st&&st.phase==='playing'&&st.turnId!=null)for(const k in hands)if(hands[k].pid===st.turnId){hh=hands[k];break}
  if(hh&&hh.g){hh.g.getWorldPosition(spotV);const d=Math.hypot(spotV.x,spotV.z)||1;spotV.x-=spotV.x/d*1.1;spotV.z-=spotV.z/d*1.1;spotV.y=0;if(spotI<.03)spotAt.copy(spotV);else spotAt.lerp(spotV,Math.min(1,dt*6))}
- spotI+=((hh?1:0)-spotI)*Math.min(1,dt*(hh?4:6));
- spot.intensity=spotI*1.5;spot.position.set(spotAt.x,11.5,spotAt.z);spotT.position.set(spotAt.x,0,spotAt.z);
- beam.visible=spotI>.01;beam.material.opacity=spotI*.07;beam.position.set(spotAt.x,5.75,spotAt.z)}
+ const want=hh?(hh===you?.3:1):0;                                   // on your own turn it is much fainter, so your own cards stay comfortable
+ spotI+=(want-spotI)*Math.min(1,dt*(hh?4:6));
+ pool.visible=spotI>.01;pool.material.opacity=spotI*.30;pool.position.x=spotAt.x;pool.position.z=spotAt.z;
+ beam.visible=spotI>.01;beam.material.opacity=spotI*.022;beam.position.set(spotAt.x,6.35,spotAt.z)}
 // table
 function woodTex(){const W=1024,H=512,c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');let sd=11;const rnd=()=>(sd=(sd*16807)%2147483647)/2147483647;
  const B=8,bh=H/B,wave=(yy,A,k1,k2,ph,wd,col)=>{g.beginPath();for(let x=0;x<=W;x+=8){const y=yy+A*Math.sin(x/W*6.2832*k1+ph)+.6*A*Math.sin(x/W*6.2832*k2+ph*2);x?g.lineTo(x,y):g.moveTo(x,y)}g.strokeStyle=col;g.lineWidth=wd;g.stroke()};
