@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="Go Fish"><meta name="apple-mobile-web-app-status-bar-style" content="black">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@500;600;700;800;900&family=Fira+Sans:wght@700&display=swap">
-<meta property="og:type" content="website"><meta property="og:site_name" content="Go Fish Online"><meta property="og:title" content="Go Fish Online">
+<meta property="og:type" content="website"><meta property="og:site_name" content="GoFish Online"><meta property="og:title" content="GoFish">
 <meta property="og:url" content="https://ranzerq.github.io/lobby/">
 <meta property="og:image" content="https://file.garden/auxypIh_GSVvs_VS/New%20Project%20(15).png"><meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%230f4d33'/%3E%3Ctext x='50' y='70' font-size='62' text-anchor='middle'%3E🐟%3C/text%3E%3C/svg%3E">
@@ -498,11 +498,7 @@
     </div>
     <div id="setupStatus"></div>
     <div id="lobbyBox" class="hidden" style="margin-top:14px"><label class="small">Open lobbies</label><div id="lobbyList"></div></div>
-    <div id="lanBadge" class="small muted hidden" style="margin-top:12px"></div>
-    <details id="lanBox" class="changelog" style="margin-top:14px"><summary>📶 No internet? Play on local Wi‑Fi</summary>
-      <p class="small muted" style="margin:8px 0">Everyone joins the same hotspot or Wi‑Fi. One device runs the game server and shows an address like 192.168.43.1:8787. Type it here and tap Open.</p>
-      <div class="row"><input id="inLan" placeholder="192.168.43.1:8787" autocomplete="off" inputmode="url"><button id="btnLan" class="secondary">Open</button></div>
-    </details>
+
     <div id="rejoinBox" class="hidden" style="margin-top:14px"><button id="btnRejoin" class="secondary" style="width:100%"></button></div>
     <div id="resumeBox" class="hidden" style="margin-top:14px"><button id="btnResume" class="secondary" style="width:100%"></button><button id="btnResumeDrop" class="secondary" style="width:100%;margin-top:6px;opacity:.7">Forget the saved game</button></div>
   </div>
@@ -963,7 +959,7 @@ function buildStateFor(p) {
     events: G.events,
     winners: G.winners,
     result: G.phase === 'over' ? (G.result || null) : null,
-    ownerId: SERVER_ROOM ? actingOwnerId() : 0, allowMid: G.allowMid, isPublic: G.isPublic !== false,
+    ownerId: SERVER_ROOM ? actingOwnerId() : 0, allowMid: G.allowMid, isPublic: G.isPublic !== false, ignorePid: !!hostIgnorePid,
     clock: (() => { const now = Date.now(), st = G.startedAt || now; return G.phase === 'lobby' ? { ms: now - (G.createdAt || now), run: true } : G.phase === 'over' ? { ms: (G.endedAt || now) - st, run: false } : { ms: now - st, run: true }; })(),
     you: { id: p.id, hand: p.hand, note: p.note, deal: p.dealt || [], priv: p.priv, seatPids: (p.id === 0 && !SERVER_ROOM && G.phase === 'over') ? Object.fromEntries(G.players.filter(q => q.id !== 0 && q.pid).map(q => [q.id, q.pid])) : null }
   };
@@ -1134,6 +1130,7 @@ function runOwnerCmd(from, c) {
     case 'kick': kickPlayer(Number(c.id)); break;
     case 'allowMid': G.allowMid = !!c.v; broadcast(); break;
     case 'lobbyList': G.isPublic = !!c.v; broadcast(); break;
+    case 'ignorePid': hostIgnorePid = !!c.v; broadcast(); break;
     case 'handSize': if (G.phase === 'lobby') { G.handSize = HAND_SIZE = Number(c.n) === 4 ? 4 : 5; broadcast(); } break;
     case 'filter': hostFilter = !!c.v; G.players.forEach(q => chatTo(q, { name: 'System', sys: true, text: 'The host turned the language filter ' + (hostFilter ? 'on' : 'off') + '.' })); break;
   }
@@ -2375,14 +2372,6 @@ async function pollLobbies() {
 }
 $('lobbyList').addEventListener('click', e => { const b = e.target.closest('.lj'); if (!b) return; $('inRoom').value = b.dataset.code; if (needName()) joinRoom(); });
 if (lbUrl()) { pollLobbies(); setInterval(pollLobbies, 8000); document.addEventListener('visibilitychange', pollLobbies); }
-if (window.GF_LOCAL) { $('lanBox').classList.add('hidden'); $('lanBadge').classList.remove('hidden'); $('lanBadge').textContent = '📶 Local game on this Wi‑Fi · no internet needed'; }
-$('inLan').value = getLS('gf_lan', '');
-$('btnLan').onclick = () => {
-  let a = $('inLan').value.trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
-  if (!a) { setStatus('Type the host’s address first, like 192.168.43.1:8787', true); return; }
-  if (!/:\d+$/.test(a)) a += ':8787';
-  setLS('gf_lan', a); location.href = 'http://' + a + '/';
-};
 let lbLast = null;                                    // what happened to the most recent game report (shown in the leaderboard window)
 let reportedGid = '', flushing = false;
 function lbFetch(path, opts) {
@@ -2613,6 +2602,7 @@ let bgTheme = THEMES.includes(getLS('gf_theme', 'casino')) ? getLS('gf_theme', '
 let hostFilter = getLS('gf_filter', '0') === '1';
 const pct = f => f === 1 ? 'normal' : (f < 1 ? '-' : '+') + Math.round(Math.abs(f - 1) * 100) + '%';
 $('noPid').onchange = e => { hostIgnorePid = e.target.checked; };
+const ignoreOn = () => serverMode ? !!(lastState && lastState.ignorePid) : hostIgnorePid;   // in a server room the switch lives on the server
 /** Settings buttons: a chip that reads "name: status" and flips when tapped. */
 const CHIPS = [
   { id: 'chShadow', text: () => 'Shadows: ' + (getLS('gf_shadow', 'on') === 'off' ? 'off' : 'on'), on: () => getLS('gf_shadow', 'on') !== 'off',
@@ -2633,8 +2623,8 @@ const CHIPS = [
     tap: () => { $('allowMid').checked = !$('allowMid').checked; if (serverMode) sendCmd('allowMid', { v: $('allowMid').checked }); else if (isHost && G) { G.allowMid = $('allowMid').checked; broadcast(); } } },
   { id: 'chPub', text: () => 'Public lobby list: ' + (lastState && lastState.isPublic === false ? 'off' : 'on'), on: () => !(lastState && lastState.isPublic === false),
     tap: () => { if (serverMode) sendCmd('lobbyList', { v: !!(lastState && lastState.isPublic === false) }); } },
-  { id: 'chPid', text: () => 'Debug: ignore player id: ' + (hostIgnorePid ? 'on' : 'off'), on: () => hostIgnorePid,
-    tap: () => { hostIgnorePid = !hostIgnorePid; $('noPid').checked = hostIgnorePid; } }
+  { id: 'chPid', text: () => 'Debug: ignore player id: ' + (ignoreOn() ? 'on' : 'off'), on: () => ignoreOn(),
+    tap: () => { if (serverMode) { sendCmd('ignorePid', { v: !ignoreOn() }); return; } hostIgnorePid = !hostIgnorePid; $('noPid').checked = hostIgnorePid; } }
 ];
 function refreshChips() { const cp = $('chPub'); CHIPS.forEach(c => { const el = $(c.id); if (!el) return; if (el.classList.contains('hostchip')) el.classList.toggle('hidden', !owner()); el.textContent = c.text(); el.classList.toggle('on', !!c.on()); });  if (cp) cp.classList.toggle('hidden', !(serverMode && owner())); }
 CHIPS.forEach(c => { $(c.id).onclick = () => { c.tap(); refreshChips(); }; });
@@ -2659,7 +2649,8 @@ const CHANGELOG = [
   { v: '6.1', date: '19 Dec 2026', items: [
     'The turn light is now one soft cone that reaches all the way down to the pool of light on the table, and it leans toward the player’s fan like real light from the lamp.',
     'Open lobbies: the start screen lists rooms that are waiting for players, with a Join button. The room owner can turn “Public lobby list” off in Settings.',
-    'Local Wi‑Fi play: with no internet, everyone joins one hotspot or Wi‑Fi, and one device (a laptop or an Android phone running the server) hosts. See “No internet?” on the start screen.',
+    'Debug player ids works again in server rooms: the host’s Settings chip “Debug: ignore player id” lets several tabs of one browser join the same room.',
+    'Invite links from a server room now show a link preview that says “Join ROOM: CODE” and send people straight into that room. The preview title is now GoFish.',
     'Touch fix: the count buttons, room code and player list are no longer rebuilt while your finger is on them, and a tap on a player can no longer count twice.'
   ] },
   { v: '6.0', date: '14 Dec 2026', items: [
@@ -2902,7 +2893,8 @@ $('mp3').onchange = async e => {
 
 $('btnInvite').onclick = () => {
   const code = $('lobbyCode').textContent, hp = lastState && lastState.players.find(q => q.id === lastState.hostId);
-  const url = INVITE_BASE ? INVITE_BASE + '?host=' + encodeURIComponent(hp ? hp.name : '') + '&room=' + code : location.origin + location.pathname + '#' + code;
+  const srvInvite = serverMode && /^https:\/\//i.test(lbUrl()) && !window.GF_LOCAL;   // your server answers with a link preview that names the room, then sends people to the game
+  const url = INVITE_BASE ? INVITE_BASE + '?host=' + encodeURIComponent(hp ? hp.name : '') + '&room=' + code : srvInvite ? lbUrl() + '/join?room=' + code : location.origin + location.pathname + '#' + code;
   if (navigator.clipboard) navigator.clipboard.writeText(url).then(() => toast('Invite link copied!'), () => toast(url));
   else toast(url);
 };
