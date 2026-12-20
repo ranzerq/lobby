@@ -497,6 +497,7 @@
       <button id="btnJoin" class="secondary">Join Game</button>
     </div>
     <div id="setupStatus"></div>
+    <div id="specBox" class="hidden" style="margin-top:14px"><label class="small">Watching the match</label><div id="specBody"></div></div>
     <div id="lobbyBox" class="hidden" style="margin-top:14px"><label class="small">Open lobbies</label><div id="lobbyList"></div></div>
 
     <div id="rejoinBox" class="hidden" style="margin-top:14px"><button id="btnRejoin" class="secondary" style="width:100%"></button></div>
@@ -572,7 +573,7 @@
     <label class="small" for="vol">Music volume</label><input id="vol" type="range" min="0" max="100" value="25">
     <label class="small" for="sfxVol">Sound effects volume</label><input id="sfxVol" type="range" min="0" max="100" value="70">
     <button id="btnLb" class="secondary" style="width:100%">🏆 Leaderboard</button>
-    <div class="chips col"><button class="chip" id="chShadow"></button><button class="chip hidden" id="chNet"></button><button class="chip" id="chBg"></button><button class="chip" id="chStacks"></button><button class="chip" id="chMine"></button><button class="chip hidden" id="chOpp"></button><button class="chip hostchip hidden" id="chFilter"></button><button class="chip hostchip hidden" id="chMid"></button><button class="chip hostchip hidden" id="chPub"></button><button class="chip hostchip hidden p2ponly" id="chPid"></button></div>
+    <div class="chips col"><button class="chip" id="chShadow"></button><button class="chip hidden" id="chNet"></button><button class="chip" id="chBg"></button><button class="chip" id="chStacks"></button><button class="chip" id="chMine"></button><button class="chip hidden" id="chOpp"></button><button class="chip hostchip hidden" id="chFilter"></button><button class="chip hostchip hidden" id="chMid"></button><button class="chip hostchip hidden" id="chPub"></button><button class="chip hostchip hidden" id="chSpec"></button><button class="chip hostchip hidden p2ponly" id="chPid"></button></div>
     <input id="stackRanksChk" type="checkbox" class="hidden">
     <button id="btnInstall" class="secondary hidden" style="width:100%">📲 Install as an app</button>
     <div id="iosHint" class="small muted hidden">To install on an iPhone or iPad: tap Share, then “Add to Home Screen”.</div>
@@ -724,7 +725,7 @@ function uniqueName(raw) {
   let base = cleanName(raw) || 'Player';
   if (/^(system|server|admin)$/i.test(base) || (hostFilter && hasBad(base))) base = 'Player';
   let name = base, i = 2;
-  while (G.players.some(p => p.name.toLowerCase() === name.toLowerCase())) name = base + ' (' + (i++) + ')';
+  while (G.players.some(p => p.name.toLowerCase() === name.toLowerCase()) || (G.waiters || []).some(p => p.name.toLowerCase() === name.toLowerCase())) name = base + ' (' + (i++) + ')';
   return name;
 }
 /** Queue a public announcement. Everyone receives it with the next broadcast. */
@@ -930,7 +931,7 @@ function finishFish(p, rank) {
 /** Reset back to the lobby (host pressed "Play Again"). */
 function resetToLobby() {
   if (!isHost || G.phase !== 'over') return;
-  G.players = G.players.filter(p => p.connected);
+  G.players = G.players.filter(p => p.connected).concat((G.waiters || []).filter(w => w.connected && w.conn && w.conn.open).map(w => { w.waiting = false; return w; })); G.waiters = [];   // people who waited join the next lobby
   G.players.forEach(p => { p.hand = []; p.books = []; p.note = ''; p.stats = freshStats(); p.priv = { hon: 0, blf: 0 }; p.hadZero = false; });
   clearTimeout(turnTimer); G.busy = ''; G.turnEnd = 0; G.players.forEach(p => { p.dealt = []; });
   G.deck = []; G.events = []; G.winners = []; G.result = null; G.phase = 'lobby';
@@ -955,11 +956,12 @@ function buildStateFor(p) {
     allowMid: G.allowMid,
     handSize: G.handSize,
     busy: G.busy || '', busyWho: G.busyWho || '', turnLeft: G.turnEnd ? Math.max(0, G.turnEnd - Date.now()) : 0,
-    players: G.players.map(q => ({ id: q.id, name: q.name, cardCount: q.hand.length, books: q.books.slice(), connected: q.connected, stats: q.stats, graceLeft: Math.max(0, q.graceEnd - Date.now()) })),
+    players: G.players.map(q => ({ id: q.id, name: q.name, cardCount: q.hand.length, out: q.hand.length === 0 && G.deck.length === 0, books: q.books.slice(), connected: q.connected, stats: q.stats, graceLeft: Math.max(0, q.graceEnd - Date.now()) })),
     events: G.events,
     winners: G.winners,
     result: G.phase === 'over' ? (G.result || null) : null,
     ownerId: SERVER_ROOM ? actingOwnerId() : 0, allowMid: G.allowMid, isPublic: G.isPublic !== false, ignorePid: !!hostIgnorePid,
+    waiting: !!p.waiting, waiters: (G.waiters || []).map(w => ({ id: w.id, name: w.name })), allowSpec: !!G.allowSpec, spectate: !!(p.waiting && G.allowSpec && G.phase !== 'lobby'),
     clock: (() => { const now = Date.now(), st = G.startedAt || now; return G.phase === 'lobby' ? { ms: now - (G.createdAt || now), run: true } : G.phase === 'over' ? { ms: (G.endedAt || now) - st, run: false } : { ms: now - st, run: true }; })(),
     you: { id: p.id, hand: p.hand, note: p.note, deal: p.dealt || [], priv: p.priv, seatPids: (p.id === 0 && !SERVER_ROOM && G.phase === 'over') ? Object.fromEntries(G.players.filter(q => q.id !== 0 && q.pid).map(q => [q.id, q.pid])) : null }
   };
@@ -971,6 +973,7 @@ function broadcast() {
       try { p.conn.send({ type: 'state', state: buildStateFor(p) }); } catch (e) { console.warn('send failed', e); }
     }
   });
+  (G.waiters || []).forEach(p => { if (p.conn && p.connected && p.conn.open) { try { p.conn.send({ type: 'state', state: buildStateFor(p) }); } catch (e) {} } });
   if (!SERVER_ROOM) render(buildStateFor(byId(0) || G.players[0]));    // in a server room nobody plays on the host's own screen
   scheduleSnap();
   G.events = [];                    // every recipient has now been given these announcements
@@ -1057,6 +1060,9 @@ function onHostData(conn, msg) {
     const tok = String(msg.token || '');
     const pid = /^[0-9a-f]{32}$/.test(String(msg.pid || '')) ? String(msg.pid) : '';
     const usePid = pid && !hostIgnorePid;              // host's testing switch (several tabs of one browser share one ID)
+    const wl = G.waiters || (G.waiters = []);          // people waiting for the NEXT match (the deck is too small to deal them in, or the game just ended)
+    const w0 = (usePid && wl.find(x => x.pid === pid)) || (tok && wl.find(x => x.token === tok));
+    if (w0) { try { if (w0.conn && w0.conn !== conn) w0.conn.close(); } catch (e) {} w0.conn = conn; w0.connected = true; conn._pid = w0.id; try { conn.send({ type: 'welcome', token: w0.token, music: null }); } catch (e) {} broadcast(); return; }
     // Seat lookup order: 1) this browser's player ID, 2) the room token, 3) the same name on a disconnected seat (switching devices).
     let who = (usePid && G.players.find(x => (SERVER_ROOM || x.id !== 0) && x.pid === pid)) || (tok && G.players.find(x => x.token === tok));
     if (!who && G.phase !== 'lobby') {                 // lost your saved login? reclaim your own disconnected seat by name (never needs deck space)
@@ -1069,14 +1075,13 @@ function onHostData(conn, msg) {
       who.conn = conn; who.connected = true; who.grace = false; who.graceEnd = 0;
       emit({ t: 'back', name: who.name });
     } else {
-      if (G.phase === 'over') return rejectConn(conn, 'That game just ended. Ask the host for a new round.');
-      if (G.players.length >= MAX_PLAYERS) return rejectConn(conn, 'The room is full (' + MAX_PLAYERS + ' players max).');
+      if (G.players.length + wl.length >= MAX_PLAYERS) return rejectConn(conn, 'The room is full (' + MAX_PLAYERS + ' players max).');
       if (G.phase === 'playing' && !G.allowMid) return rejectConn(conn, 'The host has turned off joining mid-game.');
-      if (G.phase === 'playing' && G.deck.length < HAND_SIZE) return rejectConn(conn, 'Too few cards left in the deck to join.');
+      const waitRoom = G.phase === 'over' || (G.phase === 'playing' && G.deck.length < HAND_SIZE);   // too few cards to deal you in: wait in the lobby for the next match
       who = newPlayer(G.nextId++, uniqueName(msg.name), conn);
       who.pid = usePid ? pid : '';
-      G.players.push(who);
-      if (G.phase === 'playing') { who.hand = G.deck.splice(-HAND_SIZE); who.dealt = who.hand.map(c => c.rank + c.suit); sortHand(who); settle(who); emit({ t: 'joined', name: who.name, pid: who.id, n: who.dealt.length }); }
+      if (waitRoom) { who.waiting = true; wl.push(who); } else G.players.push(who);
+      if (G.phase === 'playing' && !waitRoom) { who.hand = G.deck.splice(-HAND_SIZE); who.dealt = who.hand.map(c => c.rank + c.suit); sortHand(who); settle(who); emit({ t: 'joined', name: who.name, pid: who.id, n: who.dealt.length }); }
     }
     conn._pid = who.id;
     try {
@@ -1102,6 +1107,8 @@ function onHostData(conn, msg) {
   }
 }
 function onGuestGone(conn) {
+  const wi = G ? (G.waiters || []).findIndex(x => x.conn === conn) : -1;
+  if (wi >= 0) { G.waiters.splice(wi, 1); broadcast(); return; }
   const p = G && G.players.find(x => x.id === conn._pid);
   if (!p || p.conn !== conn || !p.connected) return;
   if (G.phase === 'lobby') {
@@ -1131,6 +1138,7 @@ function runOwnerCmd(from, c) {
     case 'allowMid': G.allowMid = !!c.v; broadcast(); break;
     case 'lobbyList': G.isPublic = !!c.v; broadcast(); break;
     case 'ignorePid': hostIgnorePid = !!c.v; broadcast(); break;
+    case 'allowSpec': G.allowSpec = !!c.v; broadcast(); break;
     case 'handSize': if (G.phase === 'lobby') { G.handSize = HAND_SIZE = Number(c.n) === 4 ? 4 : 5; broadcast(); } break;
     case 'filter': hostFilter = !!c.v; G.players.forEach(q => chatTo(q, { name: 'System', sys: true, text: 'The host turned the language filter ' + (hostFilter ? 'on' : 'off') + '.' })); break;
   }
@@ -2201,11 +2209,11 @@ function render(st) {
   clockInfo = { ms: st.clock ? st.clock.ms : 0, run: !!(st.clock && st.clock.run), at: Date.now() };
   reportResult(st);
   if (isHost) fillHostPick(st);
-  if (st.phase === 'lobby') renderLobby(st); else renderGame(st);
+  if (st.phase === 'lobby' || st.waiting) renderLobby(st); else renderGame(st);
   everRendered = true;
   tickElapsed(); refreshChips();
   if (st.phase !== 'playing') document.body.classList.remove('myturn');
-  document.body.classList.toggle('ingame', st.phase !== 'lobby');
+  document.body.classList.toggle('ingame', st.phase !== 'lobby' && !st.waiting);
   turnEndAt = st.turnLeft ? Date.now() + st.turnLeft : 0;
   placeFab();
 }
@@ -2218,19 +2226,49 @@ function renderLobby(state) {
   $('lobbyCode').textContent = state.roomCode;
   $('lobbyCount').textContent = state.players.length;
   tgt = cnt = null;
+  const running = state.phase !== 'lobby';                                          // a match is running: this screen is the waiting room
   setHtml($('lobbyPlayers'), state.players.map(p =>
-    '<div class="lobby-player">' + esc(p.name) + (p.id === state.hostId ? ' 👑 (host)' : '') + (p.id === state.you.id ? ' <em>(you)</em>' : '') +
+    '<div class="lobby-player">' + esc(p.name) + (p.id === state.hostId ? ' 👑 (host)' : '') + (p.id === state.you.id ? ' <em>(you)</em>' : '') + (running ? (p.out ? ' <em>(out)</em>' : ' <em>(in game)</em>') : '') +
     (owner() && p.id !== (state.ownerId || 0) ? ' <button class="kick" style="position:static;float:right" data-kick="' + p.id + '">Kick</button>' : '') + '</div>'
-  ).join(''));
+  ).join('') + (state.waiters || []).map(w => '<div class="lobby-player">' + esc(w.name) + ' <em>(waiting' + (w.id === state.you.id ? ', you' : '') + ')</em></div>').join(''));
+  drawSpectate(state);
   $('hostOnly').classList.toggle('hidden', !owner());
   document.querySelectorAll('.hsb').forEach(b => { b.classList.toggle('on', Number(b.dataset.hs) === state.handSize); b.disabled = !owner(); });
   $('btnStart').classList.toggle('hidden', !owner());
   $('btnStart').disabled = state.players.length < 4;
-  $('lobbyHint').textContent = owner()
+  $('lobbyHint').textContent = state.waiting ? (state.phase === 'over' ? 'The match just ended. You will be in the next one.' : 'A match is in progress. You will be in the next one.') : owner()
     ? (state.players.length < 4 ? 'Need ' + (4 - state.players.length) + ' more player' + (state.players.length === 3 ? '' : 's') + ' (4 to 8 can play)…' : 'Ready when you are!')
     : 'Waiting for the host to start the game…';
 }
 
+/* ---------- waiting room: watch the match from the lobby screen (when the host allows it) ---------- */
+let specLog = [], specSeq = 0;
+function evLine(e) {
+  switch (e.t) {
+    case 'success': return '✅ ' + e.name + ' got ' + e.count + ' × ' + e.rank + ' from ' + e.tname;
+    case 'fail': return '❌ ' + e.name + ' asked ' + e.tname + ' for ' + e.count + ' × ' + e.rank + ': no';
+    case 'fish': return '🎣 ' + e.name + ' went fishing' + (e.lucky ? ' and got lucky' : '');
+    case 'book': return '🃏 ' + e.name + ' made a stack of ' + e.rank;
+    case 'timeout': return '⌛ ' + e.name + ' ran out of time';
+    case 'left': return e.name + ' left';
+    case 'back': return e.name + ' is back';
+    case 'joined': return e.name + ' joined';
+    case 'kick': return e.name + ' was kicked';
+    case 'over': return '🏁 ' + (e.names || []).join(', ') + ' won';
+  }
+  return '';
+}
+function drawSpectate(st) {
+  const box = $('specBox');
+  if (!st.waiting) { box.classList.add('hidden'); specLog = []; specSeq = 0; return; }
+  box.classList.remove('hidden');
+  if (!st.spectate) { setHtml($('specBody'), '<p class="muted small" style="margin:6px 0 0">The host has not turned on watching. You will be dealt in next match.</p>'); return; }
+  (st.events || []).filter(e => e.seq > specSeq).forEach(e => { specSeq = Math.max(specSeq, e.seq); const t = evLine(e); if (t) specLog.push(t); });
+  specLog = specLog.slice(-8);
+  setHtml($('specBody'), '<div class="small muted">Deck: ' + st.deckCount + (st.phase === 'over' ? ' · match finished' : '') + '</div>' +
+    st.players.map(p => '<div class="lrow"><span class="ln">' + (st.turnId === p.id ? '👉 ' : '') + esc(p.name) + (p.out ? ' <em>(out)</em>' : '') + '</span><span class="small">' + p.cardCount + ' cards · ' + p.books.length + (p.books.length === 1 ? ' stack' : ' stacks') + '</span></div>').join('') +
+    '<div class="small" style="margin-top:8px;line-height:1.5">' + specLog.slice().reverse().map(esc).join('<br>') + '</div>');
+}
 function mkV() { return make3D({ onCard: pickRank, onSeat: pickSeat, onKick: askKick, onClear: clearPicks, isHost: () => owner(), getShadow: () => getLS('gf_shadow', 'on'), getTheme: () => bgTheme }); }
 let lastPhase = 'lobby', gamesShown = 0;
 function renderGame(state) {
@@ -2361,7 +2399,7 @@ function drawLobbies(rows) {
   const box = $('lobbyBox');
   if (rows === null) { box.classList.add('hidden'); return; }
   box.classList.remove('hidden');
-  setHtml($('lobbyList'), rows.length ? rows.map(r => '<div class="lrow"><span class="ln"><b>' + esc(r.host) + '</b>’s room · ' + r.n + '/' + r.max + '</span><button class="secondary lj" data-code="' + esc(r.code) + '">Join</button></div>').join('') : '<p class="muted small" style="margin:6px 0 0">No open lobbies right now. Create one and it shows up here.</p>');
+  setHtml($('lobbyList'), rows.length ? rows.map(r => '<div class="lrow"><span class="ln"><b>' + esc(r.host) + '</b>’s room · ' + r.n + '/' + r.max + (r.kind === 'mid' ? ' · in game' : r.kind === 'wait' ? ' · next match' : '') + '</span><button class="secondary lj" data-code="' + esc(r.code) + '">Join</button></div>').join('') : '<p class="muted small" style="margin:6px 0 0">No open lobbies right now. Create one and it shows up here.</p>');
 }
 async function pollLobbies() {
   if (lobbyBusy || document.hidden || !lbUrl() || $('screen-setup').classList.contains('hidden')) return;
@@ -2380,7 +2418,7 @@ function lbFetch(path, opts) {
 }
 /** Called with every state. When a game has ended, queue this player's report (kept in the browser until the server accepts it). */
 function reportResult(st) {
-  if (!lbUrl() || serverMode || st.phase !== 'over' || !st.result || st.result.gid === reportedGid) return;   // in a server room the server records the game itself
+  if (!lbUrl() || serverMode || st.waiting || st.phase !== 'over' || !st.result || st.result.gid === reportedGid) return;   // in a server room the server records the game itself
   reportedGid = st.result.gid;
   const rep = { v: 1, cv: VERSION, pid: st.result.dbg ? tabPid() : getPid(), seat: st.you.id, result: st.result, own: st.you.priv || null, seatPids: st.you.seatPids || null };
   let q = []; try { q = JSON.parse(getLS('gf_pending', '[]')); } catch (e) {}
@@ -2602,6 +2640,7 @@ let bgTheme = THEMES.includes(getLS('gf_theme', 'casino')) ? getLS('gf_theme', '
 let hostFilter = getLS('gf_filter', '0') === '1';
 const pct = f => f === 1 ? 'normal' : (f < 1 ? '-' : '+') + Math.round(Math.abs(f - 1) * 100) + '%';
 $('noPid').onchange = e => { hostIgnorePid = e.target.checked; };
+const specOn = () => !!(lastState && lastState.allowSpec);
 const ignoreOn = () => serverMode ? !!(lastState && lastState.ignorePid) : hostIgnorePid;   // in a server room the switch lives on the server
 /** Settings buttons: a chip that reads "name: status" and flips when tapped. */
 const CHIPS = [
@@ -2623,6 +2662,8 @@ const CHIPS = [
     tap: () => { $('allowMid').checked = !$('allowMid').checked; if (serverMode) sendCmd('allowMid', { v: $('allowMid').checked }); else if (isHost && G) { G.allowMid = $('allowMid').checked; broadcast(); } } },
   { id: 'chPub', text: () => 'Public lobby list: ' + (lastState && lastState.isPublic === false ? 'off' : 'on'), on: () => !(lastState && lastState.isPublic === false),
     tap: () => { if (serverMode) sendCmd('lobbyList', { v: !!(lastState && lastState.isPublic === false) }); } },
+  { id: 'chSpec', text: () => 'Waiting players can watch: ' + (specOn() ? 'on' : 'off'), on: () => specOn(),
+    tap: () => { if (serverMode) { sendCmd('allowSpec', { v: !specOn() }); return; } if (isHost && G) { G.allowSpec = !G.allowSpec; broadcast(); } } },
   { id: 'chPid', text: () => 'Debug: ignore player id: ' + (ignoreOn() ? 'on' : 'off'), on: () => ignoreOn(),
     tap: () => { if (serverMode) { sendCmd('ignorePid', { v: !ignoreOn() }); return; } hostIgnorePid = !hostIgnorePid; $('noPid').checked = hostIgnorePid; } }
 ];
@@ -2979,7 +3020,7 @@ pool.scale.set(5.2,1,4.6);pool.position.y=.004;pool.renderOrder=1;pool.visible=f
 const beam=new T.Mesh(new T.CylinderGeometry(.12,1.9,1,48,1,true).translate(0,.5,0),new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide,fog:false,
  uniforms:{uI:{value:0},uC:{value:L(0xffe9c4)}},
  vertexShader:['varying vec3 vN;varying vec3 vP;varying float vY;','void main(){vY=position.y;vN=normalize(normalMatrix*normal);vec4 mv=modelViewMatrix*vec4(position,1.);vP=mv.xyz;gl_Position=projectionMatrix*mv;}'].join('\n'),
- fragmentShader:['uniform float uI;uniform vec3 uC;varying vec3 vN;varying vec3 vP;varying float vY;','void main(){float f=pow(abs(dot(normalize(vN),normalize(-vP))),2.2);float a=uI*f*(1.-.7*vY);gl_FragColor=vec4(uC,a);','#include <encodings_fragment>','}'].join('\n')}));
+ fragmentShader:['uniform float uI;uniform vec3 uC;varying vec3 vN;varying vec3 vP;varying float vY;','void main(){float f=pow(abs(dot(normalize(vN),normalize(-vP))),2.2);float a=uI*f*(1.-.55*vY);gl_FragColor=vec4(uC,a);','#include <encodings_fragment>','}'].join('\n')}));
 beam.visible=false;beam.renderOrder=2;beam.frustumCulled=false;sc.add(pool,beam);
 const spotUp=new T.Vector3(0,1,0),spotD=new T.Vector3();
 let spotI=0;const spotAt=new T.Vector3(),spotV=new T.Vector3();
@@ -2990,7 +3031,7 @@ function spotUpdate(dt){
  const want=hh?(hh===you?.3:1):0;                                   // on your own turn it is much fainter, so your own cards stay comfortable
  spotI+=(want-spotI)*Math.min(1,dt*(hh?4:6));
  pool.visible=spotI>.01;pool.material.opacity=spotI*.30;pool.position.x=spotAt.x;pool.position.z=spotAt.z;
- beam.visible=spotI>.01;beam.material.uniforms.uI.value=spotI*.022;
+ beam.visible=spotI>.01;beam.material.uniforms.uI.value=spotI*.04;
  spotD.subVectors(key.position,spotAt);const bl=spotD.length()||1;spotD.divideScalar(bl);beam.quaternion.setFromUnitVectors(spotUp,spotD);beam.scale.set(1,bl,1);beam.position.set(spotAt.x,.006,spotAt.z)}
 // table
 function woodTex(){const W=1024,H=512,c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');let sd=11;const rnd=()=>(sd=(sd*16807)%2147483647)/2147483647;
