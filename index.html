@@ -600,7 +600,7 @@
 /* ==================================================================
    1. CONSTANTS & SMALL HELPERS
    ================================================================== */
-const VERSION = '6.1';
+const VERSION = '6.3';
 /** true only inside a room that runs on the laptop server: there seat 0 is an ordinary remote player and nobody's device holds the game */
 let SERVER_ROOM = false;                                // bump on every release: old cached pages get a clear 'refresh' message
 /** Address of your leaderboard server (what `tailscale funnel` printed), e.g. 'https://yourlaptop.tailxxxx.ts.net'. Leave '' to switch the leaderboard off. */
@@ -2687,11 +2687,20 @@ $('btnHandOver').onclick = () => {
 };
 /** One entry per update, newest first. */
 const CHANGELOG = [
+  { v: '6.3', date: '20 Dec 2026', items: [
+    'Waiting room: if you join when the deck is too small to deal you in, or the match has just ended, you now wait in the lobby for the next match instead of being turned away. Everyone is tagged “(in game)” or “(out)”, and the waiting players join the next lobby when the host starts a new round.',
+    'Watching: the host has a new Settings chip, “Waiting players can watch”. When it is on, waiting players see a live scoreboard and play-by-play of the match from the lobby screen.',
+    'Running games now show on the start screen’s lobby list (“in game” or “next match”) with a Join button, as long as the host allows joining mid-game.',
+    'Empty rooms disappear from the lobby list and from the Discord /game and /invite lists straight away, and an empty lobby or finished game is closed after 2 minutes. Lobby rooms no longer list players who are “(away)”.',
+    'The turn light cone is brighter again, about four fifths as visible as it used to be.'
+  ] },
+  { v: '6.2', date: '19 Dec 2026', items: [
+    'Debug player ids works again in server rooms: the host’s Settings chip “Debug: ignore player id” lets several tabs of one browser join the same room.',
+    'Invite links from a server room now show a link preview that says “Join ROOM: CODE” and send people straight into that room. The preview title is now GoFish.'
+  ] },
   { v: '6.1', date: '19 Dec 2026', items: [
     'The turn light is now one soft cone that reaches all the way down to the pool of light on the table, and it leans toward the player’s fan like real light from the lamp.',
     'Open lobbies: the start screen lists rooms that are waiting for players, with a Join button. The room owner can turn “Public lobby list” off in Settings.',
-    'Debug player ids works again in server rooms: the host’s Settings chip “Debug: ignore player id” lets several tabs of one browser join the same room.',
-    'Invite links from a server room now show a link preview that says “Join ROOM: CODE” and send people straight into that room. The preview title is now GoFish.',
     'Touch fix: the count buttons, room code and player list are no longer rebuilt while your finger is on them, and a tap on a player can no longer count twice.'
   ] },
   { v: '6.0', date: '14 Dec 2026', items: [
