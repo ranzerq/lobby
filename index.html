@@ -573,7 +573,8 @@
     <label class="small" for="vol">Music volume</label><input id="vol" type="range" min="0" max="100" value="25">
     <label class="small" for="sfxVol">Sound effects volume</label><input id="sfxVol" type="range" min="0" max="100" value="70">
     <button id="btnLb" class="secondary" style="width:100%">🏆 Leaderboard</button>
-    <div class="chips col"><button class="chip" id="chShadow"></button><button class="chip hidden" id="chNet"></button><button class="chip" id="chBg"></button><button class="chip" id="chStacks"></button><button class="chip" id="chMine"></button><button class="chip hidden" id="chOpp"></button><button class="chip hostchip hidden" id="chFilter"></button><button class="chip hostchip hidden" id="chMid"></button><button class="chip hostchip hidden" id="chPub"></button><button class="chip hostchip hidden" id="chSpec"></button><button class="chip hostchip hidden p2ponly" id="chPid"></button></div>
+    <div class="chips col"><button class="chip" id="chShadow"></button>
+<button class="chip" id="chRes"></button><button class="chip hidden" id="chNet"></button><button class="chip" id="chBg"></button><button class="chip" id="chStacks"></button><button class="chip" id="chMine"></button><button class="chip hidden" id="chOpp"></button><button class="chip hostchip hidden" id="chFilter"></button><button class="chip hostchip hidden" id="chMid"></button><button class="chip hostchip hidden" id="chPub"></button><button class="chip hostchip hidden" id="chSpec"></button><button class="chip hostchip hidden p2ponly" id="chPid"></button></div>
     <input id="stackRanksChk" type="checkbox" class="hidden">
     <button id="btnInstall" class="secondary hidden" style="width:100%">📲 Install as an app</button>
     <div id="iosHint" class="small muted hidden">To install on an iPhone or iPad: tap Share, then “Add to Home Screen”.</div>
@@ -600,7 +601,7 @@
 /* ==================================================================
    1. CONSTANTS & SMALL HELPERS
    ================================================================== */
-const VERSION = '6.3';
+const VERSION = '6.4';
 /** true only inside a room that runs on the laptop server: there seat 0 is an ordinary remote player and nobody's device holds the game */
 let SERVER_ROOM = false;                                // bump on every release: old cached pages get a clear 'refresh' message
 /** Address of your leaderboard server (what `tailscale funnel` printed), e.g. 'https://yourlaptop.tailxxxx.ts.net'. Leave '' to switch the leaderboard off. */
@@ -2022,7 +2023,13 @@ function resetBoard() {
 /* ---------- the announcement queue, now driving the 3D table ---------- */
 const MOVERS = new Set(['start', 'fish', 'refill', 'book', 'joined']);
 function enqueueEvents(list) { list.forEach(e => evQ.push(e)); pump(); }
+function drainHidden() {   // background tab: animations are frozen, so skip them but keep the sounds and the text going in real time; the table catches up on return
+  evBusy = false; evSince = 0;
+  while (evQ.length) { const e = evQ.shift(); try { playEvent(e, () => {}); } catch (x) { console.error(x); } }
+  applyStatus(); updateAsk();
+}
 function pump() {
+  if (document.hidden) { drainHidden(); return; }
   if (evBusy) return;
   const nx = evQ[0];
   if (nx && V && !V.ready()) { evBusy = true; evSince = Date.now(); V.whenReady(() => { evBusy = false; pump(); }); return; }   // first frames of the table are still compiling
@@ -2033,21 +2040,22 @@ function pump() {
   playEvent(e, () => { evBusy = false; pump(); });
 }
 function playEvent(e, done) {
-  const idle = f => V ? V.whenIdle(f) : f();
+  const Vx = document.hidden ? null : V, splash = document.hidden ? (ev, cb) => cb() : showSplash;   // hidden tab: no 3D, no splash
+  const idle = f => Vx ? Vx.whenIdle(f) : f();
   switch (e.t) {
     case 'start':
       askLock = true; A.start(); setAsk('');
       setOutcome('🎴 Dealing the cards…', 'sys');
-      if (V) V.deal(e.order || [], e.gap, e._deal);
+      if (Vx) Vx.deal(e.order || [], e.gap, e._deal);
       return idle(() => { setOutcome('🎴 Game on! Everyone was dealt ' + HAND_SIZE + ' cards.', 'sys'); askLock = false; updateAsk(); done(); });
     case 'success':                              // fanfare + wavy splash (2.5s); then the cards fly, and asking is available again halfway through the flight
       askLock = true; A.victory();
-      return showSplash(e, () => {
+      return splash(e, () => {
         setAsk(askText(e));
         setOutcome(fillName(PULL_PHRASES[e.phrase % PULL_PHRASES.length], e.name), 'good');
         const unlock = () => { askLock = false; updateAsk(); };
         setTimeout(unlock, 4000);                // safety net
-        idle(() => { if (V) { V.success(e); V.whenHalf(unlock); } else unlock(); done(); });
+        idle(() => { if (Vx) { Vx.success(e); Vx.whenHalf(unlock); } else unlock(); done(); });
       });
     case 'ask':                                  // drum roll while the host waits ASK_DELAY
       askLock = true;
@@ -2062,22 +2070,22 @@ function playEvent(e, done) {
       A.wrong();
       setAsk(askText(e));
       setOutcome(fillName(FAIL_PHRASES[e.phrase % FAIL_PHRASES.length], e.name), 'bad');
-      if (V) V.shake(e.tname);
+      if (Vx) Vx.shake(e.tname);
       askLock = false; updateAsk();               // a miss: the next turn is available instantly
       return done();
     case 'fish':
       if (!e.drew) setOutcome('🎣 The deck is empty, so ' + e.name + ' draws nothing', 'info');
       if (e.lucky) setOutcome('🍀 Lucky catch! ' + e.name + ' fished the exact rank they asked for and goes again!', 'good');
-      if (V) V.fish(e);
+      if (Vx) Vx.fish(e);
       return done();                              // the draw animation runs alongside the next turn
     case 'refill':
       setOutcome('🃏 ' + e.name + ' ran out of cards and draws 1', 'info');
-      if (V) V.refill(e);
+      if (Vx) Vx.refill(e);
       return done();
     case 'book':                                 // a finished book replaces both lines: the pull / the ask no longer matter
       A.reward(); pulseGlow();
       setAsk(''); setOutcome('🃏 ' + e.name + ' completed a stack of ' + bookName(e.rank) + '!', 'book');
-      if (V) V.book(e);
+      if (Vx) Vx.book(e);
       return idle(done);
     case 'skip':   sysChat(e.name + ' is offline, so their turn was skipped.'); return done();
     case 'left':   sysChat(e.name + ' disconnected.'); return done();
@@ -2086,7 +2094,7 @@ function playEvent(e, done) {
     case 'kick':   sysChat(e.name + ' was kicked; ' + e.n + ' cards went back into the deck.'); return done();
     case 'joined':
       sysChat(e.name + ' joined mid-game with ' + (e.n || HAND_SIZE) + ' cards.');
-      if (V) V.deal(Array(e.n || HAND_SIZE).fill(e.pid), 250, e._deal);
+      if (Vx) Vx.deal(Array(e.n || HAND_SIZE).fill(e.pid), 250, e._deal);
       return idle(done);
     case 'over':
       A.victory();
@@ -2269,7 +2277,7 @@ function drawSpectate(st) {
     st.players.map(p => '<div class="lrow"><span class="ln">' + (st.turnId === p.id ? '👉 ' : '') + esc(p.name) + (p.out ? ' <em>(out)</em>' : '') + '</span><span class="small">' + p.cardCount + ' cards · ' + p.books.length + (p.books.length === 1 ? ' stack' : ' stacks') + '</span></div>').join('') +
     '<div class="small" style="margin-top:8px;line-height:1.5">' + specLog.slice().reverse().map(esc).join('<br>') + '</div>');
 }
-function mkV() { return make3D({ onCard: pickRank, onSeat: pickSeat, onKick: askKick, onClear: clearPicks, isHost: () => owner(), getShadow: () => getLS('gf_shadow', 'on'), getTheme: () => bgTheme }); }
+function mkV() { return make3D({ onCard: pickRank, onSeat: pickSeat, onKick: askKick, onClear: clearPicks, isHost: () => owner(), getShadow: () => getLS('gf_shadow', 'on'), getRes: () => getLS('gf_res', 'auto'), getTheme: () => bgTheme }); }
 let lastPhase = 'lobby', gamesShown = 0;
 function renderGame(state) {
   show('screen-game');
@@ -2644,6 +2652,8 @@ const specOn = () => !!(lastState && lastState.allowSpec);
 const ignoreOn = () => serverMode ? !!(lastState && lastState.ignorePid) : hostIgnorePid;   // in a server room the switch lives on the server
 /** Settings buttons: a chip that reads "name: status" and flips when tapped. */
 const CHIPS = [
+  { id: 'chRes', text: () => 'Resolution: ' + (getLS('gf_res', 'auto') === 'full' ? 'full' : 'auto' + (V && V.res() < 1.995 ? ' (' + V.res() + '×)' : '')), on: () => getLS('gf_res', 'auto') !== 'full',
+    tap: () => { const m = getLS('gf_res', 'auto') === 'full' ? 'auto' : 'full'; setLS('gf_res', m); if (V) V.setRes(m); } },
   { id: 'chShadow', text: () => 'Shadows: ' + (getLS('gf_shadow', 'on') === 'off' ? 'off' : 'on'), on: () => getLS('gf_shadow', 'on') !== 'off',
     tap: () => { const v = getLS('gf_shadow', 'on') === 'off' ? 'on' : 'off'; setLS('gf_shadow', v); if (V) V.setShadows(v); } },
   { id: 'chStacks', text: () => 'Stacks: ' + (stackRanks ? 'ranks' : 'count'), on: () => stackRanks,
@@ -2687,6 +2697,11 @@ $('btnHandOver').onclick = () => {
 };
 /** One entry per update, newest first. */
 const CHANGELOG = [
+  { v: '6.4', date: '20 Dec 2026', items: [
+    'Smoother on slow phones: if the graphics chip cannot keep up, the table is drawn with fewer pixels, and it only stays that way if that actually made it faster. It goes back to full sharpness when the device copes. Settings has a new “Resolution: auto / full” chip to turn this off.',
+    'Background tabs: you now hear the game (your turn, asks, results, stacks, winner) while the tab or app is in the background, and the table catches up when you come back instead of replaying old animations.',
+    'Invite link previews now read “GoFish Online”, then the link “Join ROOM: CODE”.'
+  ] },
   { v: '6.3', date: '20 Dec 2026', items: [
     'Waiting room: if you join when the deck is too small to deal you in, or the match has just ended, you now wait in the lobby for the next match instead of being turned away. Everyone is tagged “(in game)” or “(out)”, and the waiting players join the next lobby when the host starts a new round.',
     'Watching: the host has a new Settings chip, “Waiting players can watch”. When it is on, waiting players see a live scoreboard and play-by-play of the match from the lobby screen.',
@@ -2997,8 +3012,36 @@ function placeFab() {
 placeFab();
 let evSince = 0;                                         // set whenever an announcement starts; a single one stuck for 15s is released
 setInterval(() => { if (evBusy && evSince && Date.now() - evSince > 15000) { evBusy = false; evSince = 0; pump(); } else if (!evBusy) evSince = 0; }, 1500);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && evQ.length > 3) evQ.splice(0, evQ.length - 2); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { pump(); return; } if (evQ.length > 3) evQ.splice(0, evQ.length - 2); pump(); });   // back again: nothing queued, so the table catches up with the real state
 
+/** Adaptive resolution. Draws fewer pixels while the graphics chip is too slow, but only keeps the lower resolution if it really made the frames faster
+ *  (otherwise the slowness is the CPU and sharpness is given back), and tries a sharper step again after a quiet while. */
+function makeResGovernor(o) {
+  const base = o.base, floor = Math.min(base, 0.55), W = 40;                 // frames per measurement window
+  let ratio = base, acc = 0, n = 0, ref = 1, last = 0, calm = 0, probe = null, off = false, cpu = false; const blocked = new Set();
+  const set = r => { ratio = Math.round(r * 100) / 100; acc = 0; n = 0; o.apply(ratio); };
+  return {
+    ratio: () => ratio,
+    tick(raw) { if (raw > 0.0065 && raw < 0.1) ref = Math.min(ref, raw); },     // frames drawn while the table is not shown tell us the screen's refresh interval
+    mode(m) { off = m === 'full'; if (off && ratio !== base) set(base); probe = null; cpu = false; blocked.clear(); },
+    frame(raw, now) {                                                         // raw = seconds since the previous frame, now = ms
+      if (raw > 0.0065) ref = Math.min(ref, raw);                             // the fastest frame seen is the screen's refresh interval
+      if (off || raw > 0.25 || raw <= 0) { acc = 0; n = 0; return; }          // hitches (tab switches, loading) are not GPU speed
+      acc += raw; if (++n < W) return;
+      const avg = acc / n, slow = Math.min(Math.max(ref * 1.5, 0.022), 0.034), fine = Math.min(Math.max(ref * 1.12, 0.0185), 0.02); acc = 0; n = 0;
+      if (probe) {
+        const p = probe; probe = null;
+        if (p.dir < 0 && avg > p.before * 0.92) { set(p.from); cpu = true; last = now; return; }                        // it did not help: that was not the graphics chip, so stop lowering
+        if (p.dir > 0 && avg > slow) { blocked.add(ratio); set(p.from); last = now; return; }                           // sharper was too much: go back and do not try it again
+        return;
+      }
+      if (now - last < 2000) return;
+      if (avg > slow && !cpu && ratio > floor + 0.001) { probe = { dir: -1, before: avg, from: ratio }; set(Math.max(floor, ratio * 0.8)); last = now; calm = 0; return; }
+      if (avg < fine && ratio < base - 0.001) { if (++calm >= 8) { const up = Math.min(base, ratio / 0.8); if (!blocked.has(Math.round(up * 100) / 100)) { probe = { dir: 1, before: avg, from: ratio }; set(up); last = now; } calm = 0; } }
+      else calm = 0;
+    }
+  };
+}
 function make3D(cb){
 const T=THREE,RK=RANKS,SU=SUITS;
 const W=1,H=1.45,CT=.0048,FO=.001,R=3.2,CLEAR=.04;
@@ -3119,6 +3162,7 @@ function insets(){                                     // iOS notch / home bar, 
 function place(){const w=innerWidth,h=innerHeight;cam.aspect=w/h;cam.near=Math.max(2,camC.d*.2);cam.far=camC.d+70;
  cam.position.set(0,Math.sin(camC.p)*camC.d,Math.cos(camC.p)*camC.d);cam.lookAt(0,-.3,.3);cam.setViewOffset(w,h,-camC.sx,-camC.sy,w,h);cam.updateProjectionMatrix()}
 function fit(){rd.setSize(innerWidth,innerHeight);needFrame=true}
+const gov=makeResGovernor({base:Math.min(devicePixelRatio,2),apply:r=>{rd.setPixelRatio(r);rd.setSize(innerWidth,innerHeight);needFrame=true}});gov.mode(cb.getRes?cb.getRes():'auto');
 function frameCam(){
  const w=innerWidth,h=innerHeight,nar=narrow(),ap=$('askp'),askH=nar?(ap.offsetHeight||90):0,ins=insets();
  document.documentElement.style.setProperty('--askh',(askH+ins.b)+'px');lastAh=ap.offsetHeight;
@@ -3351,9 +3395,9 @@ let frameN=0,holdFrame=0,holdUntil=0,readyCbs=[],halfCbs=[];
 const hold=ms=>{holdFrame=frameN;holdUntil=performance.now()+ms};
 const ready=()=>frameN-holdFrame>=24&&performance.now()>=holdUntil;
 const clk=new T.Clock();
-(function loop(){requestAnimationFrame(loop);const dt=Math.min(clk.getDelta(),.05);if($('screen-game').classList.contains('hidden'))return;frameN++;tick(dt);rd.render(sc,cam);if(halfCbs.length){const mv=moving.some(c=>c.mv&&c.mv.st==='fly'&&c.fly&&c.fly.t>=.5);if(mv||idle()){const l=halfCbs;halfCbs=[];l.forEach(f=>{try{f()}catch(x){console.error(x)}})}}if(readyCbs.length&&ready()){const l=readyCbs;readyCbs=[];l.forEach(f=>{try{f()}catch(x){console.error(x)}})}})();
+(function loop(){requestAnimationFrame(loop);const raw=clk.getDelta(),dt=Math.min(raw,.05);if($('screen-game').classList.contains('hidden')){gov.tick(raw);return}frameN++;gov.frame(document.hidden?0:raw,performance.now());tick(dt);rd.render(sc,cam);if(halfCbs.length){const mv=moving.some(c=>c.mv&&c.mv.st==='fly'&&c.fly&&c.fly.t>=.5);if(mv||idle()){const l=halfCbs;halfCbs=[];l.forEach(f=>{try{f()}catch(x){console.error(x)}})}}if(readyCbs.length&&ready()){const l=readyCbs;readyCbs=[];l.forEach(f=>{try{f()}catch(x){console.error(x)}})}})();
 return{refit:()=>fit(),setTheme:n=>applyTheme(n),hold,ready,whenHalf:f=>{halfCbs.push(f)},whenReady:f=>{readyCbs.push(f)},snap:()=>({you:you.cards.map(c=>RK[c.r]+SU[c.s]).sort(),opp:opps.map(h=>[h.pid,h.cards.length,h.set.cards.length]),deck:deck.cards.length,sets:you.set.cards.length}),fit,syncSeats,prepare,deal,success,fish,refill,book,setShadows:applyShadow,reconcile,settle,reset,idle,
- whenIdle:f=>{idleCbs.push(f)},setSel:r=>{sel=r?RK.indexOf(r):null},setTarget:p=>{tgtPid=p},
+ whenIdle:f=>{idleCbs.push(f)},setRes:m=>gov.mode(m),res:()=>gov.ratio(),setSel:r=>{sel=r?RK.indexOf(r):null},setTarget:p=>{tgtPid=p},
  shake:name=>{const h=byPid[byName[name]];if(h){h.l.classList.remove('nope');void h.l.offsetWidth;h.l.classList.add('nope')}}}
 }
 
