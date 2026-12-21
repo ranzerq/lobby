@@ -572,7 +572,6 @@
     <div class="row"><input id="bgColor" type="color" value="#0f4d33"><button id="bgReset" class="secondary">Reset</button></div>
     <label class="small" for="vol">Music volume</label><input id="vol" type="range" min="0" max="100" value="25">
     <label class="small" for="sfxVol">Sound effects volume</label><input id="sfxVol" type="range" min="0" max="100" value="70">
-    <button id="btnLb" class="secondary" style="width:100%">🏆 Leaderboard</button>
     <div class="chips col"><button class="chip" id="chShadow"></button>
 <button class="chip" id="chRes"></button><button class="chip hidden" id="chNet"></button><button class="chip" id="chBg"></button><button class="chip" id="chStacks"></button><button class="chip" id="chMine"></button><button class="chip hidden" id="chOpp"></button><button class="chip hostchip hidden" id="chFilter"></button><button class="chip hostchip hidden" id="chMid"></button><button class="chip hostchip hidden" id="chPub"></button><button class="chip hostchip hidden" id="chSpec"></button><button class="chip hostchip hidden p2ponly" id="chPid"></button></div>
     <input id="stackRanksChk" type="checkbox" class="hidden">
@@ -601,7 +600,7 @@
 /* ==================================================================
    1. CONSTANTS & SMALL HELPERS
    ================================================================== */
-const VERSION = '6.4';
+const VERSION = '6.5';
 /** true only inside a room that runs on the laptop server: there seat 0 is an ordinary remote player and nobody's device holds the game */
 let SERVER_ROOM = false;                                // bump on every release: old cached pages get a clear 'refresh' message
 /** Address of your leaderboard server (what `tailscale funnel` printed), e.g. 'https://yourlaptop.tailxxxx.ts.net'. Leave '' to switch the leaderboard off. */
@@ -744,7 +743,7 @@ function hostInit() {
 /** Start (or restart) a game from the lobby. */
 function startGame() {
   if (!isHost || G.phase !== 'lobby') return;
-  if (G.players.length < 4) { toast('You need at least 4 players (4 to 8) to start.'); return; }
+  if (G.players.length < 3) { toast('You need at least 3 players (3 to 8) to start.'); return; }
   G.deck = shuffle(makeDeck());
   G.events = []; G.winners = []; G.pairs = {}; G.result = null; G.startedAt = Date.now();
   G.players.forEach(p => { p.hand = []; p.books = []; p.note = ''; p.stats = freshStats(); p.priv = { hon: 0, blf: 0 }; p.hadZero = false; });
@@ -1206,7 +1205,7 @@ bgm.preload = 'auto';
 // It streams from that host (nothing is sent between players). A track the host uploads in Settings replaces it.
 const DEFAULT_MUSIC_URL = '';
 // Per-room Discord invites ('<host> invited you to play go fish!'): deploy discord-worker.js on Cloudflare and paste its URL here. Empty = plain link.
-const INVITE_BASE = '';
+const INVITE_BASE = '';   // paste your Cloudflare Worker address here (see discord-worker.js) for link previews that never depend on the laptop
 if (DEFAULT_MUSIC_URL) bgm.src = DEFAULT_MUSIC_URL;
 /* Everyone plays the same track from one shared clock: position = (hostTime - startedAt) mod duration.
    Guests measure how far their clock is from the host's (ping/pong), so a start time sent by the host means the same instant everywhere.
@@ -2243,9 +2242,9 @@ function renderLobby(state) {
   $('hostOnly').classList.toggle('hidden', !owner());
   document.querySelectorAll('.hsb').forEach(b => { b.classList.toggle('on', Number(b.dataset.hs) === state.handSize); b.disabled = !owner(); });
   $('btnStart').classList.toggle('hidden', !owner());
-  $('btnStart').disabled = state.players.length < 4;
+  $('btnStart').disabled = state.players.length < 3;
   $('lobbyHint').textContent = state.waiting ? (state.phase === 'over' ? 'The match just ended. You will be in the next one.' : 'A match is in progress. You will be in the next one.') : owner()
-    ? (state.players.length < 4 ? 'Need ' + (4 - state.players.length) + ' more player' + (state.players.length === 3 ? '' : 's') + ' (4 to 8 can play)…' : 'Ready when you are!')
+    ? (state.players.length < 3 ? 'Need ' + (3 - state.players.length) + ' more player' + (state.players.length === 2 ? '' : 's') + ' (3 to 8 can play)…' : 'Ready when you are!')
     : 'Waiting for the host to start the game…';
 }
 
@@ -2402,7 +2401,7 @@ const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platfo
 const cleanLb = u => { u = String(u || '').trim(); if (!u) return ''; if (!/^https?:\/\//i.test(u)) u = 'https://' + u; return u.replace(/\/api(\/.*)?$/i, '').replace(/\/+$/, ''); };   // forgiving: pasting …/api/ping works too
 const lbUrl = () => cleanLb(window.GF_LB || LB_URL || getLS('gf_lb', ''));   // leaderboard-config.js wins, so every device and browser uses the same address
 /* ---------- open lobbies on the start screen, and the local Wi-Fi door ---------- */
-let lobbyBusy = false;
+let lobbyBusy = false, lobbyNext = 0;
 function drawLobbies(rows) {
   const box = $('lobbyBox');
   if (rows === null) { box.classList.add('hidden'); return; }
@@ -2410,9 +2409,9 @@ function drawLobbies(rows) {
   setHtml($('lobbyList'), rows.length ? rows.map(r => '<div class="lrow"><span class="ln"><b>' + esc(r.host) + '</b>’s room · ' + r.n + '/' + r.max + (r.kind === 'mid' ? ' · in game' : r.kind === 'wait' ? ' · next match' : '') + '</span><button class="secondary lj" data-code="' + esc(r.code) + '">Join</button></div>').join('') : '<p class="muted small" style="margin:6px 0 0">No open lobbies right now. Create one and it shows up here.</p>');
 }
 async function pollLobbies() {
-  if (lobbyBusy || document.hidden || !lbUrl() || $('screen-setup').classList.contains('hidden')) return;
+  if (lobbyBusy || document.hidden || !lbUrl() || Date.now() < lobbyNext || $('screen-setup').classList.contains('hidden')) return;
   lobbyBusy = true;
-  try { const ac = new AbortController(), t = setTimeout(() => ac.abort(), 5000); const r = await fetch(lbUrl() + '/api/lobbies', { signal: ac.signal, cache: 'no-store' }); clearTimeout(t); const j = await r.json(); drawLobbies(Array.isArray(j.lobbies) ? j.lobbies : null); }
+  try { const ac = new AbortController(), t = setTimeout(() => ac.abort(), 5000); const r = await fetch(lbUrl() + '/api/lobbies?pid=' + encodeURIComponent(getPid()), { signal: ac.signal, cache: 'no-store' }); clearTimeout(t); const j = await r.json(); if (j.allowed === false) lobbyNext = Date.now() + 60000; drawLobbies(j.allowed !== false && Array.isArray(j.lobbies) ? j.lobbies : null); }
   catch (e) { drawLobbies(null); }
   lobbyBusy = false;
 }
@@ -2522,7 +2521,7 @@ async function openLeaderboard() {
   catch (e) { $('lbBody').innerHTML = '<p class="muted">The leaderboard couldn’t be loaded. The line below says why. Your games are kept and will be sent when it’s back.</p>'; }
 }
 $('lbSrvSave').onclick = () => { const v = cleanLb($('lbSrvIn').value); setLS('gf_lb', v); flushReports(); openLeaderboard(); };
-$('btnLb').onclick = $('fabLb').onclick = openLeaderboard;
+$('fabLb').onclick = openLeaderboard;
 /** A picture of the tab you are looking at. */
 function boardCanvas(title, sub, rows, foot) {
   const W = 1080, rowH = 70, head = 240, bot = 100, H = head + Math.max(rows.length, 1) * rowH + bot, F = '"Fira Sans", Inter, system-ui, sans-serif';
@@ -2697,6 +2696,12 @@ $('btnHandOver').onclick = () => {
 };
 /** One entry per update, newest first. */
 const CHANGELOG = [
+  { v: '6.5', date: '21 Dec 2026', items: [
+    'The open lobby list is private now: only players the admin allows see it. Everyone else sees nothing at all, not even a “no rooms” message.',
+    'Three players can start a game (3 to 8 can play).',
+    'Finished stacks arrange themselves: every time a stack is placed, all stacks are placed again so none overlap each other, any player’s cards, the draw pile or the table’s edge, and each one faces the player who owns it. When space is really tight, a player’s stacks tuck into a compact pocket column, each one slightly above the one before.',
+    'The Leaderboard button is gone from Settings (it is on the top bar).'
+  ] },
   { v: '6.4', date: '20 Dec 2026', items: [
     'Smoother on slow phones: if the graphics chip cannot keep up, the table is drawn with fewer pixels, and it only stays that way if that actually made it faster. It goes back to full sharpness when the device copes. Settings has a new “Resolution: auto / full” chip to turn this off.',
     'Background tabs: you now hear the game (your turn, asks, results, stacks, winner) while the tab or app is in the background, and the table catches up when you come back instead of replaying old animations.',
@@ -3042,6 +3047,62 @@ function makeResGovernor(o) {
     }
   };
 }
+/** (see the comment inside) */
+/** Where every player's finished stacks go. Rectangles, not circles, so stacks can sit close; nothing may overlap the other stacks, any player's fan,
+ *  the draw pile or the table's edge; every stack faces its owner. If a player's stacks cannot all fit, that player's stacks go into a tight "wallet pocket"
+ *  column instead (each stack slightly higher than the one before, so they never cut through each other). */
+function solveStackLayout(P) {
+  const GAP = 0.05, out = new Map(), pl = P.players;
+  const rect = (cx, cz, rot, hw, hh) => ({ cx, cz, ux: Math.cos(rot), uz: -Math.sin(rot), vx: Math.sin(rot), vz: Math.cos(rot), hw, hh });
+  const ext = (R, ax, az) => R.hw * Math.abs(R.ux * ax + R.uz * az) + R.hh * Math.abs(R.vx * ax + R.vz * az);
+  const hit = (A, B) => { for (const [ax, az] of [[A.ux, A.uz], [A.vx, A.vz], [B.ux, B.uz], [B.vx, B.vz]]) { const d = Math.abs((B.cx - A.cx) * ax + (B.cz - A.cz) * az); if (d > ext(A, ax, az) + ext(B, ax, az)) return false; } return true; };
+  const hitCircle = (R, x, z, r) => { const dx = x - R.cx, dz = z - R.cz; let a = dx * R.ux + dz * R.uz, b = dx * R.vx + dz * R.vz; a = Math.max(-R.hw, Math.min(R.hw, a)); b = Math.max(-R.hh, Math.min(R.hh, b)); const qx = R.cx + a * R.ux + b * R.vx, qz = R.cz + a * R.uz + b * R.vz; return Math.hypot(x - qx, z - qz) < r; };
+  const inside = R => [[1, 1], [1, -1], [-1, 1], [-1, -1]].every(([a, b]) => { const x = R.cx + R.ux * R.hw * a + R.vx * R.hh * b, z = R.cz + R.uz * R.hw * a + R.vz * R.hh * b; return (x / P.ex) ** 2 + (z / P.ez) ** 2 <= 1; });
+  const fan = p => { const ox = Math.sin(p.rot), oz = Math.cos(p.rot), mid = p.dc / 2 - 0.825; return rect(p.x - ox * mid, p.z - oz * mid, p.rot, p.fw, (p.dc + 0.35) / 2); };   // from just past the seat to just short of the first row
+  const fans = pl.map(fan), dk = P.deckR + 0.1;
+  const pos = (p, d, lat) => { const ox = Math.sin(p.rot), oz = Math.cos(p.rot), lx = Math.cos(p.rot), lz = -Math.sin(p.rot); return [p.x - ox * d + lx * lat, p.z - oz * d + lz * lat]; };
+  const sRect = (p, x, z) => rect(x, z, p.rot, 0.62 * p.SS + GAP / 2, 0.80 * p.SS + GAP / 2);
+  const pockets = (p) => { const step = 0.61 * p.SS, n = p.n; const hh = (n - 1) * step / 2 + 0.80 * p.SS; return { step, hh }; };
+  const attempt = pocketSet => {
+    const placed = [], res = new Map(), failed = []; let bad = false;
+    const free = (R, owner) => inside(R) && !hitCircle(R, 0, 0, dk) && fans.every((f, i) => !hit(R, f)) && placed.every(o => !hit(R, o));
+    for (const p of pl) if (pocketSet.has(p.id)) {              // wallet pocket: one column in front of the player, stacks overlapping like cards in a wallet
+      let best = null, bestStep = 0.61 * p.SS, found = false;
+      search: for (const f of [1, 0.8, 0.62, 0.46, 0.34, 0.25]) for (const j of [0, 1, -1, 2, -2, 3, -3]) {
+        const step = 0.61 * p.SS * f, hh = (p.n - 1) * step / 2 + 0.80 * p.SS, [mx, mz] = pos(p, p.dc + (p.n - 1) * step / 2, j * 1.3 * p.SS), R = rect(mx, mz, p.rot, 0.62 * p.SS + GAP / 2, hh + GAP / 2);
+        if (!best) { best = R; bestStep = step; }
+        if (free(R)) { best = R; bestStep = step; found = true; break search; }
+      }
+      if (!found) bad = true;
+      placed.push(best);
+      const lat = (best.cx - p.x) * Math.cos(p.rot) - (best.cz - p.z) * Math.sin(p.rot);
+      res.set(p.id, Array.from({ length: p.n }, (_, k) => { const d = p.dc + (p.n - 1) * bestStep / 2 - ((p.n - 1) / 2 - k) * bestStep; const [x, z] = pos(p, d, lat); return { x, z, y: k * 0.055, rot: p.rot, SS: p.SS, pocket: true }; }));
+    }
+    const maxN = Math.max(0, ...pl.map(p => p.n));
+    for (let k = 0; k < maxN; k++) for (const p of pl) {
+      if (pocketSet.has(p.id) || k >= p.n) continue;
+      let spot = null;
+      for (const [J, ROWS] of [[3, 5], [6, 9]]) {
+        for (let r = 0; r < ROWS && !spot; r++) for (const j of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6]) {
+          if (Math.abs(j) > J) continue;
+          const [x, z] = pos(p, p.dc + r * 1.62 * p.SS, j * 1.26 * p.SS), R = sRect(p, x, z);
+          if (free(R)) { spot = { x, z, R }; break; }
+        }
+        if (spot) break;
+      }
+      if (!spot) { failed.push(p.id); continue; }
+      placed.push(spot.R); (res.get(p.id) || res.set(p.id, []).get(p.id))[k] = { x: spot.x, z: spot.z, y: 0, rot: p.rot, SS: p.SS, pocket: false };
+    }
+    return { res, failed, bad };
+  };
+  const orig = pl.map(p => p.SS);
+  const run = (scale, allowPocket) => { pl.forEach((p, i) => { p.SS = orig[i] * scale; }); const pocketSet = new Set(); let r = attempt(pocketSet); while (allowPocket && r.failed.length && pocketSet.size < pl.length) { pocketSet.add(r.failed[0]); r = attempt(pocketSet); } return r; };
+  let r = null;
+  for (const [scale, pk] of [[1, false], [0.88, false], [1, true], [0.88, true], [0.75, true], [0.62, true]]) { r = run(scale, pk); if (!r.failed.length && !r.bad) break; }
+  for (const p of pl) out.set(p.id, r.res.get(p.id) || []);
+  return out;
+}
+
 function make3D(cb){
 const T=THREE,RK=RANKS,SU=SUITS;
 const W=1,H=1.45,CT=.0048,FO=.001,R=3.2,CLEAR=.04;
@@ -3213,7 +3274,7 @@ const key2obj={};cards.forEach(c=>{key2obj[RK[c.r]+SU[c.s]]=c});
 const live=h=>h===deck||h===you||opps.includes(h)||(you&&you.set===h)||opps.some(o=>o.set===h);
 function relayoutSets(h,m){if(!m)return;m.books.forEach((R,k)=>{const p0=(Math.random()-.5)*.25;SU.forEach((s,i)=>{const c=key2obj[R+s];if(h.set.cards.includes(c)){c.setting=true;c.tt=setTT(h,k,i,p0,m.books.length)}})});h.setN=m.books.length}
 function buildSeats(list){
- const n=list.length,old={};
+ const n=list.length,old={};layKey='';
  for(const k in hands){old[hands[k].pid]=hands[k];hands[k].l.remove();hands[k].bk.remove();delete hands[k]}
  for(const k in byPid)delete byPid[k];
  if(n!==tableN){tableN=n;buildTable(.92+(Math.max(n,4)-4)*.05)}
@@ -3297,14 +3358,29 @@ function give(c,to,delay=0){c.pend=true;setTimeout(()=>{const from=owner(c);if(!
 function owner(c){return [you,...opps,deck,...[you,...opps].filter(Boolean).map(h=>h.set)].find(h=>h&&h.cards.includes(c))}
 function send(c,to,delay=0,dur=.95){c.pend=true;setTimeout(()=>{const from=owner(c);if(from)from.cards.splice(from.cards.indexOf(c),1);if(!live(to))to=deck;to.cards.push(c);c.pend=false;c.pf={from,to};
  const g=c.g;c.fly={t:0,d:dur,h:2+Math.random()*.6,p:g.position.clone(),q:g.quaternion.clone()}},delay)}
-function setTT(h,k,i,p0,nTot){
+function setTTOld(h,k,i,p0,nTot){
  const me=h.k==='you',SS0=(NP<=4?.75:NP<=6?.68:.6)*(me?Math.min(1.5,1+(YS-1.1)*.3):1),cols=NP<=4?5:NP<=6?4:3,rot=h.rot,ox=Math.sin(rot),oz=Math.cos(rot),lx=Math.cos(rot),lz=-Math.sin(rot),ex=RX-1.15,ez=RZ-1.15;
  const base=kk=>{const slot=kk%cols,row=Math.floor(kk/cols),lat=(slot===0?0:(slot%2?1:-1)*Math.ceil(slot/2))*1.5*SS0,dc=(me?.55+.95*YS:1.85)+row*1.55*SS0;return[h.g.position.x-ox*dc+lx*lat,h.g.position.z-oz*dc+lz*lat]};
  let f=1;for(let kk=0,n=Math.max(nTot||0,k+1);kk<n;kk++){const[x,z]=base(kk),qq=(x/ex)**2+(z/ez)**2;if(qq>1)f=Math.min(f,1/Math.sqrt(qq))}   // too wide for the table? the WHOLE block shrinks together, so the stacks never overlap
  const SS=SS0*f,r=.72*SS,[bx,bz]=base(k),cx=bx*f+((k*37+i*11)%7-3)*.012,cz=bz*f+((k*29+i*5)%7-3)*.012;
  const a0=rot+p0,px=cx+Math.sin(a0)*r,pz=cz+Math.cos(a0)*r,al=a0-(i-1.5)*.16;
  return{k,i,p0,p:new T.Vector3(px-Math.sin(al)*r,.016+i*.012,pz-Math.cos(al)*r),q:new T.Quaternion().setFromAxisAngle(Y,al).multiply(new T.Quaternion().setFromAxisAngle(X,-Math.PI/2)),s:new T.Vector3(SS,SS,SS)}}
-function retuneSets(h,n){for(const c of h.set.cards)if(c.tt&&c.tt.k!==undefined)c.tt=setTT(h,c.tt.k,c.tt.i,c.tt.p0,n)}
+let layKey='',layMap=null;const cntOv={};
+function getLay(){                                       // one layout for ALL players' stacks; redone whenever the number of stacks, players, table or screen size changes
+ const hs=[you,...opps].filter(Boolean);if(!hs.length)return null;
+ const cnt=h=>{const m=meta[h.pid],a=m&&m.books?m.books.length:0;if(cntOv[h.pid]!==undefined&&a>=cntOv[h.pid])delete cntOv[h.pid];return Math.max(a,h.setN||0,cntOv[h.pid]||0)};
+ const ns=hs.map(cnt),key=[NP,RX.toFixed(2),RZ.toFixed(2),YS.toFixed(2),oppScale,...ns].join('|');
+ if(key===layKey&&layMap)return layMap;
+ const sc2=Math.min(.9,Math.max(.68,.85-(NP-4)*.035));
+ layMap=solveStackLayout({ex:RX-.55,ez:RZ-.55,deckR:.95,players:hs.map((h,i)=>{const me=h===you;return{id:h.pid,x:h.g.position.x,z:h.g.position.z,rot:h.rot,SS:(NP<=4?.75:NP<=6?.68:.6)*(me?Math.min(1.5,1+(YS-1.1)*.3):1),dc:me?.55+.95*YS:1.85+(oppScale-1)*1.2,fw:me?(R*Math.sin(youSpread/2)+.55)*YS:(R*Math.sin(.575)+.5)*sc2*oppScale,n:ns[i]}})});
+ layKey=key;return layMap}
+function setTT(h,k,i,p0,nTot){
+ if(nTot>(cntOv[h.pid]||0))cntOv[h.pid]=nTot;
+ const L=getLay(),sl=L&&L.get(h.pid)&&L.get(h.pid)[k];
+ if(!sl)return setTTOld(h,k,i,p0,nTot);
+ const SS=sl.SS,r=.72*SS,cx=sl.x+((k*37+i*11)%7-3)*.012,cz=sl.z+((k*29+i*5)%7-3)*.012,a0=sl.rot+p0,px=cx+Math.sin(a0)*r,pz=cz+Math.cos(a0)*r,al=a0-(i-1.5)*.16;
+ return{k,i,p0,p:new T.Vector3(px-Math.sin(al)*r,.016+i*.012+sl.y,pz-Math.cos(al)*r),q:new T.Quaternion().setFromAxisAngle(Y,al).multiply(new T.Quaternion().setFromAxisAngle(X,-Math.PI/2)),s:new T.Vector3(SS,SS,SS)}}
+function retuneSets(h,n){if(n>(cntOv[h.pid]||0))cntOv[h.pid]=n;for(const g of [you,...opps]){if(!g)continue;for(const c of g.set.cards)if(c.tt&&c.tt.k!==undefined)c.tt=setTT(g,c.tt.k,c.tt.i,c.tt.p0,0)}}   // a new stack re-places everybody's stacks
 /*VM-BEGIN*/
 const isStatic=c=>!c.fly&&!c.mv&&!c.pend;
 const anonC=h=>h===deck||(!!h&&h!==you&&!h.tab);
@@ -3389,7 +3465,7 @@ function sweepStrays(){let n=0;const seen=new Set(),spots=[you,...opps,deck,you.
  if(n)console.warn('swept '+n+' stray card(s)');return n}
 /*SWEEP-END*/
 function settle(getSt,ok,done){if(settling)return;settling=true;idleCbs.push(()=>{settling=false;const st=getSt();let m=false;if(st&&st.phase!=='lobby'&&ok()){const s=sweepStrays();m=reconcile(st)||s>0}if(m)idleCbs.push(()=>done&&done());else done&&done()})}
-function reset(){for(const k in hands){const h=hands[k];deck.cards.push(...h.cards,...h.set.cards);h.cards=[];h.set.cards=[];h.setN=0}
+function reset(){layKey='';for(const k in cntOv)delete cntOv[k];for(const k in hands){const h=hands[k];deck.cards.push(...h.cards,...h.set.cards);h.cards=[];h.set.cards=[];h.setN=0}
  cards.forEach(c=>{c.mv=null;c.fly=null;c.pend=false;c.setting=false;c.tt=null});moving.length=0;deck.gaps=[];seatSig='';sel=null;tgtPid=null;idleCbs=[];settling=false}
 let frameN=0,holdFrame=0,holdUntil=0,readyCbs=[],halfCbs=[];
 const hold=ms=>{holdFrame=frameN;holdUntil=performance.now()+ms};
